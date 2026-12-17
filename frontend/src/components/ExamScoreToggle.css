@@ -1,0 +1,12 @@
+.exam-score-toggle, .filter-grid label.exam-score-toggle {
+  position: relative; display: flex; flex-direction: row; align-items: center; gap: 10px; min-height: 36px; margin: 8px 0; cursor: pointer;
+}
+.exam-score-toggle > input[type="checkbox"] {
+  position: absolute; inset-inline-start: 0; width: 38px; height: 22px; margin: 0; opacity: 0; cursor: pointer;
+}
+.exam-score-toggle-track { display: flex; flex: 0 0 38px; height: 22px; padding: 2px; border-radius: 12px; background: #687584; }
+.exam-score-toggle-track::before { content: ''; flex: 0 0 18px; height: 18px; border-radius: 50%; background: #fff; }
+.exam-score-toggle > input:checked + .exam-score-toggle-track { background: #e94a16; }
+.exam-score-toggle > input:checked + .exam-score-toggle-track::before { transform: translateX(16px); }
+.exam-score-toggle > input:focus-visible + .exam-score-toggle-track { outline: 2px solid #344054; outline-offset: 3px; }
+.exam-score-toggle small { display: inline-block; margin-inline-start: 7px; color: #526173; }
