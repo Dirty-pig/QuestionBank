@@ -68,6 +68,13 @@ public class ExamPaper implements Serializable {
 	protected String paper_type;
 	protected int field_id;
 	protected int field_name;
+	private boolean scaledScore;
+	private java.math.BigDecimal initialPassPercent;
+
+	public boolean isScaledScore() { return scaledScore; }
+	public void setScaledScore(boolean value) { scaledScore = value; }
+	public java.math.BigDecimal getInitialPassPercent() { return initialPassPercent; }
+	public void setInitialPassPercent(java.math.BigDecimal value) { initialPassPercent = value; }
 
 	public int getField_id() {
 		return field_id;

@@ -1,5 +1,25 @@
+DROP TABLE IF EXISTS et_question_edit_audit;
+DROP TABLE IF EXISTS et_department;
+DROP TABLE IF EXISTS et_department_guard;
+DROP TABLE IF EXISTS et_member_category_audit;
+DROP TABLE IF EXISTS et_member_category_grant;
+DROP TABLE IF EXISTS et_member_category_access;
+DROP TABLE IF EXISTS et_exam_end;
+DROP TABLE IF EXISTS et_exam_mark_draft;
+DROP TABLE IF EXISTS et_exam_mark;
+DROP TABLE IF EXISTS et_exam_summary;
+DROP TABLE IF EXISTS et_exam_control;
+DROP TABLE IF EXISTS et_exam_score_policy;
+DROP TABLE IF EXISTS et_exam_analysis_score;
+DROP TABLE IF EXISTS et_exam_analysis_attempt;
+DROP TABLE IF EXISTS et_exam_audit;
+DROP TABLE IF EXISTS et_exam_participant;
+DROP TABLE IF EXISTS et_exam_audience;
+DROP TABLE IF EXISTS et_member_stage;
 DROP TABLE IF EXISTS t_c3p0;
 DROP TABLE IF EXISTS et_news;
+DROP TABLE IF EXISTS et_exam_entry_token;
+DROP TABLE IF EXISTS et_exam_entry_count;
 DROP TABLE IF EXISTS et_user_exam_history;
 DROP TABLE IF EXISTS et_practice_paper;
 DROP TABLE IF EXISTS et_user_question_history_t;
@@ -107,7 +127,22 @@ CREATE TABLE et_question (
   expose_times INT DEFAULT 0,
   right_times INT DEFAULT 0,
   wrong_times INT DEFAULT 0,
-  difficulty FLOAT DEFAULT 0
+  difficulty FLOAT DEFAULT 0,
+  category_l1 VARCHAR(64),
+  category_l2 VARCHAR(64),
+  category_l3 VARCHAR(255),
+  author_name VARCHAR(255),
+  source_group VARCHAR(64),
+  score_rule VARCHAR(1000)
+);
+
+CREATE TABLE et_question_edit_audit (
+  question_id INT NOT NULL,
+  version BIGINT NOT NULL,
+  actor INT NOT NULL,
+  action VARCHAR(24) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (question_id, version)
 );
 
 CREATE TABLE et_question_2_point (
@@ -138,7 +173,7 @@ CREATE TABLE et_exam_paper (
   content CLOB,
   duration INT,
   pass_point FLOAT,
-  total_point FLOAT,
+  total_point DECIMAL(12,1),
   status INT,
   summary VARCHAR(255),
   is_visible INT,
@@ -208,3 +243,58 @@ CREATE TABLE et_news (
   type INT NOT NULL DEFAULT 0,
   group_id INT NOT NULL DEFAULT -1
 );
+
+CREATE TABLE IF NOT EXISTS et_exam_audience (
+ paper_id INT NOT NULL PRIMARY KEY,
+ version INT NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS et_exam_participant (
+ paper_id INT NOT NULL,
+ user_id INT NOT NULL,
+ added_by INT NOT NULL,
+ added_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(paper_id,user_id)
+);
+CREATE TABLE IF NOT EXISTS et_member_stage (
+ user_id INT NOT NULL PRIMARY KEY,
+ stage_id INT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS et_exam_control(paper_id INT PRIMARY KEY,opens_at BIGINT,closes_at BIGINT,version INT NOT NULL DEFAULT 1);
+CREATE TABLE et_exam_score_policy(paper_id INT PRIMARY KEY,enabled TINYINT NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)),
+ initial_total DECIMAL(16,6) NOT NULL,initial_pass INT NOT NULL,
+ FOREIGN KEY (paper_id) REFERENCES et_exam_paper(id) ON DELETE CASCADE,
+ CHECK (initial_total > 0 AND initial_pass >= 0 AND initial_pass <= initial_total));
+CREATE TABLE et_exam_analysis_attempt(history_id INT PRIMARY KEY,grade_version INT NOT NULL,grade_status VARCHAR(20) NOT NULL,
+ raw_total DECIMAL(16,6),raw_pass INT NOT NULL,FOREIGN KEY(history_id) REFERENCES et_user_exam_history(id) ON DELETE CASCADE);
+CREATE TABLE et_exam_analysis_score(history_id INT NOT NULL,question_id INT NOT NULL,question_key CHAR(64) NOT NULL,
+ earned DECIMAL(16,6) NOT NULL,maximum DECIMAL(16,6) NOT NULL,PRIMARY KEY(history_id,question_id),
+ FOREIGN KEY(history_id) REFERENCES et_exam_analysis_attempt(history_id) ON DELETE CASCADE,
+ CHECK(maximum > 0 AND earned >= 0 AND earned <= maximum));
+CREATE TABLE IF NOT EXISTS et_exam_summary(history_id INT PRIMARY KEY,paper_id INT NOT NULL,user_id INT NOT NULL,started_at BIGINT NOT NULL,deadline BIGINT NOT NULL,submitted_at BIGINT,answered INT NOT NULL DEFAULT 0,objective_score DOUBLE NOT NULL DEFAULT 0,pending_count INT NOT NULL DEFAULT 0,grade_status VARCHAR(20) NOT NULL,version INT NOT NULL DEFAULT 0,submit_kind VARCHAR(20),INDEX ix_exam_due(submitted_at,deadline),INDEX ix_exam_member(paper_id,user_id,history_id));
+CREATE TABLE IF NOT EXISTS et_exam_mark(history_id INT NOT NULL,question_id INT NOT NULL,score DOUBLE NOT NULL,PRIMARY KEY(history_id,question_id));
+CREATE TABLE IF NOT EXISTS et_exam_mark_draft(history_id INT NOT NULL,question_id INT NOT NULL,score DOUBLE NULL,actor INT NOT NULL,saved_at BIGINT NOT NULL,PRIMARY KEY(history_id,question_id));
+CREATE TABLE IF NOT EXISTS et_exam_audit(id BIGINT AUTO_INCREMENT PRIMARY KEY,paper_id INT NOT NULL,actor INT NOT NULL,event VARCHAR(40) NOT NULL,details VARCHAR(1000),created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+
+CREATE TABLE IF NOT EXISTS et_exam_end(paper_id INT PRIMARY KEY,ended_at BIGINT NOT NULL,ended_by INT NOT NULL,reason VARCHAR(500) NOT NULL);
+
+CREATE TABLE IF NOT EXISTS et_member_category_access (
+ user_id INT PRIMARY KEY, mode VARCHAR(16) NOT NULL, version INT NOT NULL,
+ modified_by INT NOT NULL, modified_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS et_member_category_grant (
+ user_id INT NOT NULL, field_id INT NOT NULL, PRIMARY KEY(user_id,field_id),
+ INDEX ix_category_members(field_id,user_id)
+);
+CREATE TABLE IF NOT EXISTS et_member_category_audit (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, actor INT NOT NULL,
+ mode VARCHAR(16) NOT NULL, version INT NOT NULL, field_ids VARCHAR(12000) NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX ix_category_audit(user_id,id)
+);
+
+CREATE TABLE et_department(id INT AUTO_INCREMENT PRIMARY KEY,name VARCHAR(40) NOT NULL UNIQUE);
+CREATE TABLE et_department_guard(id INT PRIMARY KEY);
+INSERT INTO et_department_guard(id) VALUES(1);
+
+CREATE TABLE et_exam_entry_count(history_id INT PRIMARY KEY,entry_count BIGINT NOT NULL DEFAULT 0);
+CREATE TABLE et_exam_entry_token(history_id INT NOT NULL,entry_token VARCHAR(36) NOT NULL,PRIMARY KEY(history_id,entry_token));
