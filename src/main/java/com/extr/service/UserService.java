@@ -15,7 +15,11 @@ public interface UserService {
 	
 	int addAdmin(User user);
 
-	public List<User> getUserListByRoleId(int roleId,Page<User> page);
+	default List<User> getUserListByRoleId(int roleId, Page<User> page) {
+		return getUserListByRoleId(roleId, page, "", "", false);
+	}
+
+	List<User> getUserListByRoleId(int roleId, Page<User> page, String search, String department, boolean unassigned);
 	
 	public void updateUser(User user,String oldPassword);
 	

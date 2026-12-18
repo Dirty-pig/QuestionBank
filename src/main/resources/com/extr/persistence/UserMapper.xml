@@ -5,6 +5,12 @@
 <mapper namespace="com.extr.persistence.UserMapper">
 
 	<!-- User -->
+	<select id="getUserIdsByEmail" resultType="java.lang.Integer">
+		select id from et_user where email=#{email} limit 2
+	</select>
+	<select id="getUserIdsByTrueName" resultType="java.lang.Integer">
+		select id from et_user where truename=#{truename} limit 2
+	</select>
 	<insert id="insertUser" useGeneratedKeys="true" keyProperty="id"
 		parameterType="com.extr.domain.user.User">
 		<!-- 原成员与题库挂钩写法保留：
@@ -27,16 +33,17 @@
 			<if test="user.email != null">email=#{user.email},</if>
 			<if test="user.phone != null">phone=#{user.phone},</if>
 			<if test="user.create_date != null">add_date=#{user.create_date},</if>
+			<!-- Department changes must preserve the production ON UPDATE registration timestamp. -->
+			<if test="user.department != null and user.create_date == null">add_date=add_date,</if>
 			<if test="user.expire_date != null">expire_date=#{user.expire_date},</if>
 			<if test="user.creator != null">add_by=#{user.creator},</if>
 			<if test="user.enabled != null">enabled=#{user.enabled},</if>
 			<!-- 原成员与题库挂钩更新代码保留：<if test="user.fieldId != 0">field_id=#{user.fieldId},</if> -->
-			<if test="user.username != null">field_id=#{user.fieldId},</if>
+			<!-- Category access is maintained exclusively in et_member_category_access/grant. -->
 			<if test="user.loginTime != null">login_time=#{user.loginTime},</if>
 			<if test="user.lastLoginTime != null">last_login_time=#{user.lastLoginTime},</if>
 				<if test="user.department != null">department=#{user.department},</if>
-			<if test="user.username != null">username=#{user.username}</if>
-			<if test="user.id != 0">id=#{user.id}</if>
+			<if test="user.username != null">username=#{user.username},</if>
 		</set>
 		<where>
 			(username = #{user.username} or id=#{user.id})
@@ -114,8 +121,7 @@
 	<select id="getUserListByRoleId" resultType="com.extr.domain.user.User">
 		select a.id as
 		id,a.username as username,a.truename as truename,
-		a.`password` as
-		`password`,a.email as email,a.phone as phone,
+		a.email as email,a.phone as phone,
 		a.add_date as
 		create_date,a.expire_date as expire_date,
 		(select username from et_user
@@ -124,6 +130,26 @@
 		a,et_r_user_role b
 		where a.id=b.user_id and
 		b.role_id=#{role_id}
+		<if test="role_id == 3">
+			and not exists (select 1 from et_r_user_role protected_role
+			where protected_role.user_id=a.id and protected_role.role_id != 3)
+		</if>
+		<if test="search != ''">
+			and instr(lower(concat_ws(' ', a.truename, a.username, a.email)), lower(#{search})) &gt; 0
+		</if>
+		<choose>
+			<when test="unassigned">
+				and coalesce(trim(a.department), '') = ''
+			</when>
+			<when test="department != ''">
+				and a.department = #{department}
+			</when>
+		</choose>
+		order by
+		<if test="role_id == 3">
+			case when a.enabled = '1' then 0 else 1 end,
+		</if>
+		a.id
 	</select>
 	<select id="getRoleListByUserId" resultType="com.extr.domain.user.Role">
 		select c.* from
