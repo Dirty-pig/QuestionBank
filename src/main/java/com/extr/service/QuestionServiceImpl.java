@@ -211,8 +211,10 @@ public class QuestionServiceImpl implements QuestionService {
 		// TODO Auto-generated method stub
 		UserQuestionHistory uh = questionMapper
 				.getUserQuestionHistoryByUserId(userId);
-		if (uh != null)
+		if (uh != null) {
 			uh.setHistory(Object2Xml.toBean(uh.getHistoryStr(), Map.class));
+			PracticeGrading.reconcile(uh);
+		}
 		return uh;
 	}
 

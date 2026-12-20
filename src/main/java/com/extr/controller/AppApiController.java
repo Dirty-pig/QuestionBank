@@ -1771,7 +1771,7 @@ public class AppApiController {
         for (QuestionHistory answer : answers) {
             boolean subjective = answer.getQuestionTypeId() >= 5;
             boolean selfMarked = subjective && "self_marked".equals(answer.getGradingStatus());
-            boolean right = selfMarked ? answer.isRight() : !subjective && java.util.Objects.equals(answer.getAnswer(), answer.getMyAnswer());
+            boolean right = selfMarked ? answer.isRight() : !subjective && com.extr.service.PracticeGrading.matches(answer);
             answer.setGradingStatus(subjective ? (selfMarked ? "self_marked" : "self_review") : "auto");
             answer.setTime(now); answer.setRight(right);
             int id = answer.getQuestionId();
