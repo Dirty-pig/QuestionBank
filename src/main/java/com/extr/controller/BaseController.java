@@ -42,6 +42,7 @@ public class BaseController {
 	private UserService userService;
 	@Autowired
 	private QuestionService questionService;
+    @Autowired private com.extr.service.CategoryAccessService categoryAccess;
 
 	/**
 	 * 网站首页
@@ -145,30 +146,16 @@ public class BaseController {
 		List<KnowledgePoint> kl =null;
 		List<Integer> idList = new ArrayList<Integer>();
 		Map<String,List<QuestionImproveResult>> classifyMap = new HashMap<String,List<QuestionImproveResult>>();
-		int fieldId = questionService.getMinFieldId();
-		UserQuestionHistory history = new UserQuestionHistory();
-		if(userInfo instanceof String){
-			kl = questionService.getKnowledgePointByFieldId(fieldId,null);
-		}else{
-			// 原成员与题库挂钩代码保留：按 ((UserInfo) userInfo).getFieldId() 只加载对应题库。
-			// 新逻辑：fieldId=0 表示不绑定题库，加载全部题库知识类。
-			int userFieldId = ((UserInfo) userInfo).getFieldId();
-			if (userFieldId == 0) {
-				kl = questionService.getKnowledgePointByFieldId(0, null);
-			} else {
-				List<KnowledgePoint> kpz = questionService.getKnowledgePointByFieldId(fieldId,null);
-				kl = questionService.getKnowledgePointByFieldId(userFieldId,null);
-				kpz.addAll(kl);
-				kl = kpz;
-			}
-			history = questionService.getUserQuestionHistoryByUserId(((UserInfo)userInfo).getUserid());
-		}
+        UserQuestionHistory history = new UserQuestionHistory();
+        kl = userInfo instanceof UserInfo user ? categoryAccess.points(user) : List.of();
+        if(userInfo instanceof UserInfo user) history = categoryAccess.visibleHistory(questionService.getUserQuestionHistoryByUserId(user.getUserid()),user);
+
 		for(KnowledgePoint klp : kl){
 			idList.add(klp.getPointId());
 		}
 		//错题对应的知识点
 		Map<String,Map<Integer,Integer>> wrongKnowledgeMap = new HashMap<String,Map<Integer,Integer>>();
-		List<QuestionImproveResult> questionImproveList = questionService.getQuestionImproveResultByQuestionPointIdList(idList);
+		List<QuestionImproveResult> questionImproveList = idList.isEmpty() ? new ArrayList<QuestionImproveResult>() : questionService.getQuestionImproveResultByQuestionPointIdList(idList);
 		Map<Integer,QuestionHistory> rightMap = new HashMap<Integer,QuestionHistory>();
 		Map<Integer,QuestionHistory> wrongMap = new HashMap<Integer,QuestionHistory>();
 		Map<Integer,QuestionHistory> otherMap = new HashMap<Integer,QuestionHistory>();
@@ -196,7 +183,7 @@ public class BaseController {
 						} else {
 							map.put(klp.getPointId(), 0);
 						}
-						map.put(klp.getPointId(), map.get(klp.getPointId()) + 1);
+						map.put(klp.getPointId(), map.getOrDefault(klp.getPointId(), 0) + 1);
 						wrongKnowledgeMap.put(klp.getPointName(), map);
 					}
 						

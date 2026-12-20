@@ -21,6 +21,7 @@ public class Object2Xml {
 		XStream xstream=new XStream();
 		xstream.allowTypes(allowedTypes);
 		xstream.allowTypesByWildcard(new String[]{"com.extr.**"});
+		xstream.useAttributeFor(QuestionHistory.class, "practiceCount");
 		xstream.processAnnotations(obj.getClass());
 		
 		return xstream.toXML(obj);
@@ -30,6 +31,7 @@ public class Object2Xml {
 		XStream xstream=new XStream(new DomDriver());
 		xstream.allowTypes(allowedTypes);
 		xstream.allowTypesByWildcard(new String[]{"com.extr.**"});
+		xstream.useAttributeFor(QuestionHistory.class, "practiceCount");
 		xstream.processAnnotations(cls);
 		@SuppressWarnings("unchecked")
 		T obj=(T)xstream.fromXML(xmlStr);

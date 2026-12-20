@@ -31,6 +31,8 @@ public interface ExamService {
 
 	public void updateExamPaper(ExamPaper examPaper);
 
+    ExamPaper updateDraftProperties(int id, com.extr.controller.domain.ExamPaperUpdate update);
+
 	public ExamPaper getExamPaperById(int examPaperId);
 
 	public void insertExamPaper(ExamPaper examPaper);

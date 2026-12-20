@@ -3,30 +3,33 @@ services:
     image: mysql:8.4
     environment:
       MYSQL_DATABASE: examxx
-      MYSQL_ROOT_PASSWORD: examxx-root-password
+      MYSQL_USER: examxx
+      MYSQL_PASSWORD: ${EXAMXX_DB_PASSWORD:?Set EXAMXX_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -pexamxx-root-password"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
       interval: 5s
       timeout: 5s
       retries: 20
     volumes:
       - mysql-data:/var/lib/mysql
-
+      - ./docs/sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./docs/sql/system-seed.sql:/docker-entrypoint-initdb.d/02-system-seed.sql:ro
   app:
     build: .
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
-      EXAMXX_DB_URL: jdbc:mysql://mysql:3306/examxx?useUnicode=true&characterEncoding=UTF-8&useSSL=false&serverTimezone=Asia/Shanghai
-      EXAMXX_DB_USERNAME: root
-      EXAMXX_DB_PASSWORD: examxx-root-password
+      EXAMXX_DB_URL: jdbc:mysql://mysql:3306/examxx?useUnicode=true&characterEncoding=UTF-8&sslMode=DISABLED&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+      EXAMXX_DB_USER: examxx
+      EXAMXX_DB_PASSWORD: ${EXAMXX_DB_PASSWORD:?Set EXAMXX_DB_PASSWORD}
+      EXAMXX_ADMIN_REGISTRATION_CODE_SHA256: ${EXAMXX_ADMIN_REGISTRATION_CODE_SHA256:-}
     depends_on:
       mysql:
         condition: service_healthy
     volumes:
       - uploads-data:/var/lib/examxx/uploads
-
 volumes:
   mysql-data:
   uploads-data:
