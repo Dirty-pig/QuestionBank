@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import type { AuthUser } from '../types';
+import { isAdmin as hasAdminRole, isSuperAdmin } from '../permissions';
+import { displayAccount } from '../identity';
+import seavoLogo from '../assets/seavo-logo.svg';
+import { useExamNavigation } from '../examNavigation';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -18,7 +22,10 @@ const OPEN_GROUPS_KEY = 'appshell-open-groups';
 const COLLAPSED_KEY = 'appshell-collapsed';
 
 export function AppShell({ children, user, onLogout }: AppShellProps) {
+  const examNavigation = useExamNavigation();
   const location = useLocation();
+  const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 960px)').matches);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return window.sessionStorage.getItem(COLLAPSED_KEY) === '1';
@@ -26,16 +33,40 @@ export function AppShell({ children, user, onLogout }: AppShellProps) {
       return false;
     }
   });
-  const roles = user?.rolesName || '';
-  const isAdmin = roles.includes('管理员');
+  const isAdmin = hasAdminRole(user);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const sidebarClosed = mobile ? !mobileOpen : collapsed;
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 960px)');
+    const update = () => { setMobile(media.matches); setMobileOpen(false); };
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  useEffect(() => { setMobileOpen(false); }, [location.pathname, location.search]);
+  useEffect(() => {
+    if (!mobile || !mobileOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    sidebarRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      toggleRef.current?.focus();
+    };
+  }, [mobile, mobileOpen]);
+  useLayoutEffect(() => {
+    try { if (sidebarRef.current) sidebarRef.current.scrollTop = Number(sessionStorage.getItem('appshell-scroll') || 0); } catch { /* storage unavailable */ }
+  }, []);
   const navGroups = [
     {
       id: 'learning',
       title: '学习中心',
       items: [
         { to: '/student/user-center', label: '成员中心' },
-        { to: '/student/analysis', label: '学习分析' },
-        { to: '/student/exam-history', label: '考试历史' },
+        { to: '/student/practice', label: '强化练习', matchPaths: location.pathname === '/student/question-training' && new URLSearchParams(location.search).get('source') === 'practice' ? ['/student/practice', '/student/question-training'] : ['/student/practice'] },
+        { to: '/student/exam-papers', label: '参加考试', matchPaths: ['/student/exam-papers', '/student/exam'] },
+        { to: '/student/analysis', label: '错题清单', matchPaths: new URLSearchParams(location.search).get('source') === 'practice' ? ['/student/analysis'] : ['/student/analysis', '/student/question-training'] },
+        { to: '/student/exam-history', label: '考试历史', matchPaths: ['/student/exam-history', '/student/exam-report'] },
       ],
     },
     {
@@ -70,38 +101,26 @@ export function AppShell({ children, user, onLogout }: AppShellProps) {
       title: '成员管理',
       adminOnly: true,
       items: [
-        { to: '/admin/user-list', label: '成员管理', matchPaths: ['/admin/users', '/admin/user-list'] },
-        { to: '/admin/add-user', label: '添加成员' },
-      ],
-    },
-    {
-      id: 'field',
-      title: '题库管理',
-      adminOnly: true,
-      items: [
-        { to: '/admin/field-list-1', label: '题库列表', matchPaths: ['/admin/fields', '/admin/field-list-1'] },
-        { to: '/admin/add-field', label: '添加题库' },
-        { to: '/admin/point-list/1', label: '知识类列表', matchPaths: ['/admin/points/1', '/admin/point-list/1'] },
-        { to: '/admin/add-point', label: '添加知识类' },
-        { to: '/admin/answer-stage-list', label: '答题人阶段列表', matchPaths: ['/admin/answer-stages', '/admin/answer-stage-list'] },
-        { to: '/admin/add-answer-stage', label: '添加答题人阶段' },
+        { to: '/admin/user-list', label: '成员管理', matchPaths: ['/admin/users', '/admin/user-list', '/admin/add-user'] },
       ],
     },
     {
       id: 'system',
-      title: '网站设置',
+      title: '超级管理员管理',
+      superOnly: true,
       adminOnly: true,
       items: [
-        { to: '/admin/sys-backup', label: '数据备份' },
-        { to: '/admin/sys-admin-list', label: '管理员列表' },
-        { to: '/admin/add-admin', label: '添加管理员' },
+        { to: '/admin/sys-admin-list', label: '超级管理员管理', matchPaths: ['/admin/sys-backup', '/admin/sys-admin-list', '/admin/add-admin'] },
       ],
     },
-  ].filter((group) => (group.adminOnly ? isAdmin : true));
+  ].filter((group) => group.superOnly ? isSuperAdmin(user) : group.adminOnly ? isAdmin : true);
 
   function isItemActive(item: NavItem) {
-    const matchPaths = item.matchPaths || [item.to];
-    return matchPaths.some((path) => location.pathname === path || location.pathname.startsWith(`${path}/`));
+    const score = (candidate: NavItem) => Math.max(-1, ...(candidate.matchPaths || [candidate.to])
+      .filter((path) => location.pathname === path || location.pathname.startsWith(`${path}/`))
+      .map((path) => path.length));
+    const currentScore = score(item);
+    return currentScore >= 0 && !navGroups.some((group) => group.items.some((other) => score(other) > currentScore));
   }
 
   const activeGroupId =
@@ -111,7 +130,7 @@ export function AppShell({ children, user, onLogout }: AppShellProps) {
       const saved = window.sessionStorage.getItem(OPEN_GROUPS_KEY);
       if (saved) {
         const restored = JSON.parse(saved) as Record<string, boolean>;
-        return { ...restored, [activeGroupId]: true };
+        return activeGroupId ? { ...restored, [activeGroupId]: true } : restored;
       }
     } catch {
       /* ignore */
@@ -147,8 +166,25 @@ export function AppShell({ children, user, onLogout }: AppShellProps) {
   }
 
   return (
-    <div className={`shell${collapsed ? ' is-collapsed' : ''}`}>
-      <aside className="shell-sidebar">
+    <div className={`shell${sidebarClosed ? ' is-collapsed' : ''}`}>
+      {mobile && mobileOpen && <div className="shell-backdrop" aria-hidden="true" onClick={() => setMobileOpen(false)} />}
+      <aside id="shell-navigation" className="shell-sidebar" ref={sidebarRef}
+        {...(sidebarClosed ? { inert: '' } : {})} aria-hidden={sidebarClosed || undefined}
+        role={mobile && mobileOpen ? 'dialog' : undefined} aria-modal={mobile && mobileOpen ? true : undefined} aria-label="主导航"
+        onClick={event => { if (mobile && (event.target as HTMLElement).closest('a')) setMobileOpen(false); }}
+        onKeyDown={event => {
+          if (!mobile || !mobileOpen) return;
+          if (event.key === 'Escape') { event.preventDefault(); setMobileOpen(false); }
+          if (event.key !== 'Tab') return;
+          const items = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a[href],button:not(:disabled)') || [])
+            .filter(element => !element.closest('[inert]') && element.getClientRects().length > 0);
+          const first = items[0], last = items[items.length - 1];
+          if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+          else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+        }} onScroll={(event) => {
+        try { sessionStorage.setItem('appshell-scroll', String(event.currentTarget.scrollTop)); } catch { /* storage unavailable */ }
+      }}>
+        {mobile && <button className="shell-mobile-close ghost-button" type="button" onClick={() => setMobileOpen(false)}>关闭导航</button>}
         <Link to="/home" className="brand-mark">
           <span className="brand-mark__glow" />
           <span>研发部题库</span>
@@ -160,37 +196,45 @@ export function AppShell({ children, user, onLogout }: AppShellProps) {
           {navGroups.map((group) => {
             const isOpen = openGroups[group.id];
             const isGroupActive = group.id === activeGroupId;
+            if (group.id === 'member' || group.id === 'system') {
+              const item = group.items[0];
+              return <Link key={group.id} to={item.to} className={`shell-nav__direct${isItemActive(item) ? ' active' : ''}`} aria-current={isItemActive(item) ? 'page' : undefined}>{item.label}</Link>;
+            }
             return (
               <div
                 key={group.id}
                 className={`shell-nav__group${isOpen ? ' is-open' : ''}${isGroupActive ? ' is-active' : ''}`}
               >
-                <button type="button" className="shell-nav__trigger" onClick={() => toggleGroup(group.id)}>
+                <button type="button" className="shell-nav__trigger" aria-expanded={Boolean(isOpen)} aria-controls={`nav-${group.id}`} onClick={() => toggleGroup(group.id)}>
                   <span>{group.title}</span>
                   <span className="shell-nav__chevron" aria-hidden="true">
                     ▾
                   </span>
                 </button>
-                <div className="shell-nav__items">
+                <div className="shell-nav__items-wrap" id={`nav-${group.id}`} {...(!isOpen ? { inert: '' } : {})}><div className="shell-nav__items">
                   {group.items.map((item) => (
                     <Link key={item.to} to={item.to} className={isItemActive(item) ? 'active' : undefined}>
                       {item.label}
                     </Link>
                   ))}
-                </div>
+                </div></div>
               </div>
             );
           })}
         </nav>
       </aside>
-      <div className="shell-main">
+      <div className="shell-main" {...(mobile && mobileOpen ? { inert: '' } : {})}>
         <header className="shell-header">
           <div className="header-title-block">
             <button
               type="button"
+              ref={toggleRef}
               className="ghost-button shell-collapse-button"
-              aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'}
-              onClick={() =>
+              aria-label={sidebarClosed ? '展开侧边栏' : '收起侧边栏'}
+              aria-expanded={!sidebarClosed}
+              aria-controls="shell-navigation"
+              onClick={() => {
+                if (mobile) { setMobileOpen(true); return; }
                 setCollapsed((current) => {
                   const next = !current;
                   try {
@@ -199,22 +243,23 @@ export function AppShell({ children, user, onLogout }: AppShellProps) {
                     /* ignore */
                   }
                   return next;
-                })
-              }
+                });
+              }}
             >
-              {collapsed ? '☰' : '‹'}
+              {sidebarClosed ? '☰' : '‹'}
             </button>
-            <div>
-              <p className="eyebrow">ExamXX Frontend</p>
-              <h1>{user?.trueName || user?.username || '研发部题库'}</h1>
-            </div>
+            <div className="header-brand"><img src={seavoLogo} alt="SEAVO" /></div>
           </div>
           <div className="header-actions">
-            <div className="user-badge">
+            <div className="header-identity">
+              <strong title={user?.profile?.truename?.trim() || user?.trueName?.trim() || displayAccount(user?.username)}>
+                {user?.profile?.truename?.trim() || user?.trueName?.trim() || displayAccount(user?.username)}
+              </strong>
+              <span className="header-identity-divider" aria-hidden="true">/</span>
               <span>{user?.rolesName || '成员'}</span>
-              <strong>{user?.username}</strong>
             </div>
-            <button className="ghost-button" onClick={() => void onLogout()}>
+            <button type="button" className="header-logout" aria-disabled={examNavigation.paperId !== null}
+              title={examNavigation.paperId !== null ? '考试进行中，请先交卷' : undefined} onClick={() => void onLogout()}>
               退出登录
             </button>
           </div>
