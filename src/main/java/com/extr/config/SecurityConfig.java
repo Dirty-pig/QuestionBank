@@ -27,10 +27,13 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http,
+            @org.springframework.beans.factory.annotation.Value("${examxx.embed.origins:}") String embedOrigins,
             LegacyAuthenticationProvider legacyAuthenticationProvider,
             org.springframework.security.core.session.SessionRegistry sessions,
             org.springframework.jdbc.core.JdbcTemplate db) throws Exception {
         return http
+                .headers(headers -> headers.frameOptions(frame -> frame.disable())
+                        .addHeaderWriter(new FrameEmbeddingPolicy(embedOrigins)))
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(AbstractHttpConfigurer::disable)
                 .authenticationProvider(legacyAuthenticationProvider)

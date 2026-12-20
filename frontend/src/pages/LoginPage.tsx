@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { login } from '../api';
+import { fetchMe, login } from '../api';
 import { useAuth } from '../App';
 import { AuthLayout } from '../components/AuthLayout';
 import { PasswordInput } from '../components/PasswordInput';
@@ -21,6 +21,10 @@ export function LoginPage() {
     setError('');
     try {
       await login(username, password);
+      if (window.self !== window.top && !(await fetchMe()).authenticated) {
+        setError('嵌入页面无法保持登录。请在 WebView 中直接打开题库的 /embed.html，或使用同站代理。');
+        return;
+      }
       await auth.refresh();
       const next = state?.from || '/home';
       navigate(next, { replace: true });
