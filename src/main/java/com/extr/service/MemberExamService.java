@@ -44,7 +44,7 @@ public class MemberExamService {
         audience.lockScope(paperId);
         locks.lockUser(userId);
         audience.requireAllowed(paperId,userId);
-        ExamHistory history=locks.latest(userId,paperId);
+        ExamHistory history=currentAttempt(userId,paperId);
         ExamPaper paper=papers.getExamPaperById(paperId);
         if(history==null) {
             operations.canStart(paperId);
@@ -127,15 +127,26 @@ public class MemberExamService {
     private ExamHistory owned(int historyId,int userId) {
         locks.lockUser(userId);
         ExamHistory h=exams.getUserExamHistoryByHistId(historyId);
-        check(h!=null && h.getUserId()==userId,HttpStatus.NOT_FOUND,"考试记录不存在");audience.requireAllowed(h.getExamPaperId(),userId);return h;
+        check(h!=null && h.getUserId()==userId,HttpStatus.NOT_FOUND,"考试记录不存在");
+        audience.requireAllowed(h.getExamPaperId(),userId);
+        check(!returned(h), HttpStatus.CONFLICT, "答卷已退回，请重新进入考试");
+        return h;
     }
-    public ExamHistory latest(int userId,int paperId) {audience.requireAllowed(paperId,userId);return locks.latest(userId,paperId);}
+    private boolean returned(ExamHistory history) {
+        return history != null && history.getSubmitTime() != null && "returned".equals(gradingStatus(history.getHistId()));
+    }
+    private ExamHistory currentAttempt(int userId, int paperId) {
+        // A returned last attempt means no current attempt. Never fall back to an older submission.
+        ExamHistory latest = locks.latest(userId,paperId);
+        return returned(latest) ? null : latest;
+    }
+    public ExamHistory latest(int userId,int paperId) {audience.requireAllowed(paperId,userId);return currentAttempt(userId,paperId);}
 
     public ExamHistory historyForReport(int userId, int paperId, Integer historyId) {
         if (historyId == null) return latest(userId, paperId);
         ExamHistory history = exams.getUserExamHistoryByHistId(historyId);
         check(history != null && history.getUserId() == userId && history.getExamPaperId() == paperId
-                && history.getSubmitTime() != null, HttpStatus.NOT_FOUND, "答卷记录不存在");
+                && history.getSubmitTime() != null && !returned(history), HttpStatus.NOT_FOUND, "答卷记录不存在");
         audience.requireAllowed(paperId, userId);
         return history;
     }
@@ -212,7 +223,10 @@ public class MemberExamService {
             if (ended != null) deadline = Math.min(deadline, ended);
             String state;
             String grade = "ungraded";
-            if (rs.getTimestamp("submit_time") != null) {
+            if ("returned".equals(rs.getString("grade_status"))) {
+                state = deadline <= now ? "closed"
+                        : rs.getObject("opens_at") instanceof Number open && open.longValue() > now ? "not_open" : "returned";
+            } else if (rs.getTimestamp("submit_time") != null) {
                 grade = Objects.toString(rs.getString("grade_status"), "legacy");
                 state = "pending".equals(grade) ? "pending" : "complete";
             } else if (rs.getObject("history_id") != null) {
@@ -265,11 +279,47 @@ public class MemberExamService {
         ExamHistory first=exams.getUserExamHistoryByHistId(id);if(first==null)return;
         audience.lockScope(first.getExamPaperId());locks.lockUser(first.getUserId());
         ExamHistory h=exams.getUserExamHistoryByHistId(id);
+        if (returned(h)) return;
         var s=state(h,papers.getExamPaperById(h.getExamPaperId()));
         boolean missing=operations.jdbc().queryForObject("select count(*) from et_exam_summary where history_id=?",Integer.class,id)==0;
         if(h.getSubmitTime()==null && System.currentTimeMillis()>=s.deadline)finishStored(h,s);else index(h,s,"legacy");
         if(missing&&h.getSubmitTime()!=null)operations.jdbc().update("update et_exam_summary set grade_status='legacy' where history_id=? and submit_kind='legacy'",id);
     }
+    public record ReturnRequest(int userId, JsonNode version) {}
+
+    /** Keep the submitted XML and grading evidence immutable. Entry creates a new timed attempt. */
+    @Transactional
+    public Map<String,Object> returnForRetake(int paper, int id, ReturnRequest request, int actor) {
+        check(request != null && request.userId() > 0 && request.version() != null
+                && request.version().isIntegralNumber() && request.version().canConvertToInt()
+                && request.version().intValue() >= 0, HttpStatus.BAD_REQUEST, "考生或答卷版本无效");
+        int user = request.userId();
+        int version = request.version().intValue();
+        audience.lockScope(paper);
+        locks.lockUser(user);
+        ExamHistory h = locks.latest(user, paper);
+        check(h != null && h.getHistId() == id, HttpStatus.CONFLICT, "答卷已变更，请刷新后重试");
+        check(h.getSubmitTime() != null, HttpStatus.CONFLICT, "仅能退回已交卷的答卷");
+        ExamPaper exam = papers.getExamPaperById(paper);
+        var db = operations.jdbc();
+        check(exam != null && exam.getStatus() == 1 && exam.getContent() != null
+                && db.queryForObject("select count(*) from et_exam_end where paper_id=?", Integer.class, paper) == 0,
+                HttpStatus.CONFLICT, "仅开放中的考试可退回重考");
+        operations.canStart(paper);
+        audience.requireAllowed(paper, user);
+        var prior = db.queryForList("select grade_status from et_exam_summary where history_id=? for update", String.class, id);
+        if (prior.isEmpty()) index(h, state(h, exam), "legacy");
+        int changed = db.update("""
+            update et_exam_summary set grade_status='returned', version=version+1
+            where history_id=? and paper_id=? and user_id=? and submitted_at is not null
+              and version=? and version<2147483647 and grade_status in ('pending','complete','legacy')
+            """, id, paper, user, version);
+        check(changed == 1, HttpStatus.CONFLICT, "答卷已退回或批阅已更新，请刷新后重试");
+        operations.audit(paper, actor, "RETURN_FOR_RETAKE", "history=" + id + ",user=" + user
+                + ",version=" + version + ",grade=" + (prior.isEmpty() ? "legacy" : prior.get(0)));
+        return Map.of("result","success","historyId",id);
+    }
+
     public record GradeRequest(JsonNode version, Map<String,String> scores, List<JsonNode> resetFills) {}
     public record QuestionScore(BigDecimal earned, float maximum, String status) {}
     public record ReportGrades(float total, String status, Map<Integer,QuestionScore> questions,
@@ -395,6 +445,8 @@ public class MemberExamService {
         check(history.getSubmitTime() != null, HttpStatus.CONFLICT, "未交卷不能批阅");
         var db = operations.jdbc();
         var summary = db.queryForList("select version,grade_status from et_exam_summary where history_id=?", id);
+        check(summary.isEmpty() || !"returned".equals(summary.get(0).get("grade_status")),
+                HttpStatus.CONFLICT, "已退回的答卷仅供查阅");
         int current = summary.isEmpty() ? 0 : ((Number)summary.get(0).get("version")).intValue();
         check(current == request.version().intValue(), HttpStatus.CONFLICT, "批阅已更新，请重新打开答卷");
         check(current < Integer.MAX_VALUE, HttpStatus.CONFLICT, "批阅版本超出范围");
@@ -486,7 +538,9 @@ public class MemberExamService {
             basis.describe(result, pending ? null : h.getPointGet());
             result.put("finalScore", pending ? null : basis.finalScore(h.getPointGet()));
         }
-        result.put("canGrade", !legacy || reconciles(questions, answers, marks, h.getPointGet()));
+        boolean returned = !versions.isEmpty() && "returned".equals(versions.get(0).get("grade_status"));
+        result.put("returned", returned);
+        result.put("canGrade", !returned && (!legacy || reconciles(questions, answers, marks, h.getPointGet())));
         return result;
     }
 

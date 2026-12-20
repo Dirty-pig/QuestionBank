@@ -166,7 +166,8 @@ public class ExamAnalysisService {
         var attempts = db.query("""
             select h.point_get, a.raw_total, a.raw_pass, a.history_id,
                    coalesce(s.grade_status,'legacy') grade_status
-            """ + LATEST + " left join et_exam_analysis_attempt a on " + CURRENT, (rs, n) -> {
+            """ + LATEST + " left join et_exam_analysis_attempt a on " + CURRENT
+                + " where coalesce(s.grade_status,'legacy') <> 'returned'", (rs, n) -> {
             var raw = rs.getObject(1);
             var status = rs.getString(5);
             return new Attempt(raw instanceof Number nRaw ? points(nRaw.floatValue()) : null,

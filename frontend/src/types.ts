@@ -78,7 +78,7 @@ export interface ExamPaper {
 }
 
 export interface StudentExamPaper extends ExamPaper {
-  examState: 'not_started' | 'not_open' | 'closed' | 'in_progress' | 'collecting' | 'pending' | 'complete';
+  examState: 'not_started' | 'returned' | 'not_open' | 'closed' | 'in_progress' | 'collecting' | 'pending' | 'complete';
   gradingStatus: string;
 }
 

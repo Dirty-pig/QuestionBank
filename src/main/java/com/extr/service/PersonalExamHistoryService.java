@@ -25,6 +25,7 @@ public class PersonalExamHistoryService {
     private static final String VISIBLE = """
         from et_user_exam_history h join et_exam_paper p on p.id=h.exam_paper_id
         where h.user_id=? and h.submit_time is not null
+          and not exists(select 1 from et_exam_summary r where r.history_id=h.id and r.grade_status='returned')
           and not exists(
             select 1 from et_exam_audience a where a.paper_id=h.exam_paper_id
               and not exists(select 1 from et_exam_participant m where m.paper_id=a.paper_id and m.user_id=h.user_id))

@@ -1,8 +1,8 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Link,useParams,useSearchParams} from 'react-router-dom';
 import {ExamAudienceDialog} from '../components/ExamAudienceDialog';
-type Row={id:number;name:string;username:string;history_id:number|null;state:string;grade_status:string;point_get:number|null;raw_point_get?:number|null;objective_score:number;answered:number;create_time:string;submit_time:string;deadline:number;submit_kind:string};
-type Data={paper?:{name:string;total_point:number;pass_point:number;duration:number;scaledScore?:boolean;initialPassPercent?:number};items:Row[];total:number;stats:Array<{state:string;amount:number}>;pending:number;config:{opens_at:number|null;closes_at:number|null;version:number}};
+type Row={id:number;version:number|null;returned_id:number|null;name:string;username:string;history_id:number|null;state:string;grade_status:string;point_get:number|null;raw_point_get?:number|null;objective_score:number;answered:number;create_time:string;submit_time:string;deadline:number;submit_kind:string};
+type Data={paper?:{canReturn:boolean;name:string;total_point:number;pass_point:number;duration:number;scaledScore?:boolean;initialPassPercent?:number};items:Row[];total:number;stats:Array<{state:string;amount:number}>;pending:number;config:{opens_at:number|null;closes_at:number|null;version:number}};
 type ReviewMark = { question_id: number; score: number };
 type ReviewDraftMark = { question_id: number; score: number | null; saved_at: number };
 type ReviewQuestion = { questionId: number; questionTypeId: number; questionPoint: number; content: string; answer: string; analysis?: string };
@@ -15,13 +15,14 @@ type ReviewAnswer = {
   draftMarks: ReviewDraftMark[];
   initialFills: Record<number, number>;
   canGrade: boolean;
+  returned?: boolean;
   scaledScore?: boolean;
   finalScore?: number | null;
   score?: number;
   rawTotal?: number;
 };
 
-const labels:Record<string,string>={not_started:'未开始',in_progress:'进行中',collecting:'待自动收卷',submitted:'已交卷',absent:'缺考',pending:'待批阅',failed:'不及格'};
+const labels:Record<string,string>={not_started:'未开始',returned:'待重考',in_progress:'进行中',collecting:'待自动收卷',submitted:'已交卷',absent:'缺考',pending:'待批阅',failed:'不及格'};
 const base=(import.meta.env.VITE_API_BASE_URL||'').replace(/\/$/,'');
 async function call(path:string,init?:RequestInit){const r=await fetch(base+'/api/app/admin/exam-management/'+path,{credentials:'include',...init});const v=await r.json();if(!r.ok)throw Error(v.messageInfo||'操作失败');return v;}
 function date(v:string|number|null){return v?new Date(v).toLocaleString('zh-CN',{hour12:false}):'—';}
@@ -48,6 +49,13 @@ export function ExamManagementPage(){
  const answerPanel=useRef<HTMLElement>(null);
  const [refreshing,setRefreshing]=useState(false);
  const [action,setAction]=useState('');
+ const [returnRow, setReturnRow] = useState<Row>();
+ const [returnError, setReturnError] = useState('');
+ const returnDialog = useRef<HTMLDialogElement>(null);
+ useEffect(() => {
+   if (returnRow && returnDialog.current && !returnDialog.current.open) returnDialog.current.showModal();
+ }, [returnRow]);
+ useEffect(() => { setReturnRow(undefined); }, [id]);
  const [answer,setAnswer]=useState<ReviewAnswer>(),[scores,setScores]=useState<Record<number,string>>({});
  const [savedAt, setSavedAt] = useState<number | null>(null);
  const [reviewError, setReviewError] = useState('');
@@ -60,7 +68,7 @@ export function ExamManagementPage(){
    setPage(1);
  }
  useEffect(()=>{const c=new AbortController();setRefreshing(true);setError('');call(`${id}?${new URLSearchParams({page:String(page),search:query,state:filter})}`,{signal:c.signal}).then(v=>{setData(v);if(!editing){setOpen(inputDate(v.config.opens_at));setClose(inputDate(v.config.closes_at));}}).catch(e=>{if(!c.signal.aborted)setError(e.message);}).finally(()=>{if(!c.signal.aborted)setRefreshing(false);});return()=>c.abort();},[id,page,query,filter,tick,editing]);
- useEffect(()=>{const timer=window.setInterval(()=>{if(document.visibilityState==='visible'&&!editing&&!answer&&!audience)setTick(v=>v+1);},30000);return()=>clearInterval(timer);},[editing,answer,audience]);
+ useEffect(()=>{const timer=window.setInterval(()=>{if(document.visibilityState==='visible'&&!editing&&!answer&&!audience&&!returnRow)setTick(v=>v+1);},30000);return()=>clearInterval(timer);},[editing,answer,audience,returnRow]);
  useEffect(()=>{if(answer){const frame=requestAnimationFrame(()=>answerPanel.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'}));return()=>cancelAnimationFrame(frame);}},[answer?.historyId]);
  async function settings(){setAction('settings');setMessage('');setBusy(true);setError('');try{await call(`${id}/settings`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:data?.config.version,opensAt:open?new Date(open).getTime():null,closesAt:close?new Date(close).getTime():null,confirmShorten:confirm})});setEditing(false);setTick(v=>v+1);setMessage('考试时间已保存');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  const show = useCallback(async (history: number, signal?: AbortSignal) => {
@@ -105,6 +113,29 @@ export function ExamManagementPage(){
      const next=new URLSearchParams(params);
      next.delete('historyId');
      setParams(next,{replace:true});
+   }
+ }
+
+ async function returnExam() {
+   if (busy || !returnRow?.history_id) return;
+   const row = returnRow;
+   setBusy(true);
+   setAction('return');
+   setReturnError('');
+   setMessage('');
+   try {
+     await call(`${id}/answers/${row.history_id}/return`, {
+       method: 'POST', headers: { 'Content-Type': 'application/json' },
+       body: JSON.stringify({ userId: row.id, version: row.version ?? 0 }),
+     });
+     if (answer?.historyId === row.history_id) dismissAnswer();
+     setReturnRow(undefined);
+     setMessage(`已退回 ${row.name} 的答卷，考生可从“参加考试”重新进入。`);
+     setTick(value => value + 1);
+   } catch (e) {
+     setReturnError((e as Error).message);
+   } finally {
+     setBusy(false);
    }
  }
 
@@ -198,15 +229,41 @@ export function ExamManagementPage(){
  {error&&<div className="error-banner" role="alert">{error}</div>}{message&&<p className="exam-notice" role="status">✓ {message}</p>}
  {refreshing&&<div className="exam-loading" role="status"><span className="exam-spinner" aria-hidden="true"/>正在更新考试数据…</div>}
  <section className="panel"><h3>考试时间（北京时间）</h3><p>个人截止取“开始时间＋答题时长”与整场截止时间中较早者。截止后自动按已保存答案收卷。延长整场截止不延长已开始成员原有倒计时。</p><div className="exam-time-form"><label>开放时间<input type="datetime-local" value={open} disabled={busy} onChange={e=>{setEditing(true);setOpen(e.target.value);}}/></label><label>截止时间<input type="datetime-local" value={close} disabled={busy} onChange={e=>{setEditing(true);setClose(e.target.value);}}/></label><label className="exam-confirm"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>确认缩短截止时间可能立即收卷</label><button className="primary-button" disabled={!data||busy||!editing} onClick={()=>void settings()}>{busy&&action==='settings'?<><span className="exam-spinner" aria-hidden="true"/>保存中…</>:'保存时间设置'}</button></div></section>
- <section className="panel"><div className="profile-grid">{['not_started','in_progress','submitted','absent','collecting'].map(state=><button className={`profile-card ${filter===state?'is-active':''}`} aria-pressed={filter===state} key={state} onClick={()=>{setFilter(state);}}><span>{labels[state]}</span><strong>{data?.stats.find(v=>v.state===state)?.amount||0}</strong></button>)}<button className={`profile-card ${filter==='pending'?'is-active':''}`} aria-pressed={filter==='pending'} onClick={()=>{setFilter('pending');}}><span>待批阅</span><strong>{data?.pending||0}</strong></button></div></section>
- <section className="panel"><div className="panel-heading"><h3>成员进度与成绩</h3><span>{data?.total||0} 人</span></div><form className="exam-search-form" onSubmit={e=>{e.preventDefault();setQuery(search);setPage(1);}}><input aria-label="搜索成员" placeholder="姓名或账号" value={search} maxLength={100} onChange={e=>setSearch(e.target.value)}/><select aria-label="筛选状态" value={filter} onChange={e=>{setFilter(e.target.value);}}><option value="">全部状态</option>{Object.entries(labels).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select><button className="ghost-button">搜索</button></form><div className="table-shell"><table className="data-table"><thead><tr>{['成员','作答状态','开始时间','提交时间','成绩','操作'].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>{data?.items.map(row=><tr key={row.id}><td><strong>{row.name}</strong><br/><small>{row.username}</small></td><td>{labels[row.state]}{row.submit_kind==='timeout'?' · 超时收卷':''}</td><td>{date(row.create_time)}</td><td>{date(row.submit_time)}</td><td>{row.state!=='submitted'?'—':row.grade_status==='pending'?`客观题 ${row.objective_score} · 待批阅`:data.paper?.scaledScore && row.point_get != null ? <>{row.point_get} / 100<small className="member-account">卷面 {row.raw_point_get} / {data.paper.total_point}</small></> : row.grade_status==='legacy'?`${row.point_get}（历史成绩）`:row.point_get}</td><td><button className="ghost-button" disabled={busy||row.state!=='submitted'} onClick={()=>selectAnswer(row.history_id!)}>{busy&&action==='answer'?'加载答卷中…':'查看答卷 / 批阅'}</button></td></tr>)}</tbody></table></div><div className="pagination-bar"><button className="ghost-button" disabled={page<=1} onClick={()=>setPage(v=>v-1)}>上一页</button><span>第 {page} 页</span><button className="ghost-button" disabled={!data||page*20>=data.total} onClick={()=>setPage(v=>v+1)}>下一页</button></div></section>
+ <section className="panel"><div className="profile-grid">{['not_started','in_progress','submitted','absent','collecting',...(data?.stats.some(s=>s.state==='returned') || filter==='returned' ? ['returned'] : [])].map(state=><button className={`profile-card ${filter===state?'is-active':''}`} aria-pressed={filter===state} key={state} onClick={()=>{setFilter(state);}}><span>{labels[state]}</span><strong>{data?.stats.find(v=>v.state===state)?.amount||0}</strong></button>)}<button className={`profile-card ${filter==='pending'?'is-active':''}`} aria-pressed={filter==='pending'} onClick={()=>{setFilter('pending');}}><span>待批阅</span><strong>{data?.pending||0}</strong></button></div></section>
+ <section className="panel"><div className="panel-heading"><h3>成员进度与成绩</h3><span>{data?.total||0} 人</span></div><form className="exam-search-form" onSubmit={e=>{e.preventDefault();setQuery(search);setPage(1);}}><input aria-label="搜索成员" placeholder="姓名或账号" value={search} maxLength={100} onChange={e=>setSearch(e.target.value)}/><select aria-label="筛选状态" value={filter} onChange={e=>{setFilter(e.target.value);}}><option value="">全部状态</option>{Object.entries(labels).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select><button className="ghost-button">搜索</button></form><div className="table-shell"><table className="data-table"><thead><tr>{['成员','作答状态','开始时间','提交时间','成绩','操作'].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>{data?.items.map(row=><tr key={row.id}><td><strong>{row.name}</strong><br/><small>{row.username}</small></td><td>{labels[row.state]}{row.submit_kind==='timeout'?' · 超时收卷':''}</td><td>{date(row.create_time)}</td><td>{date(row.submit_time)}</td><td>{row.state!=='submitted'?'—':row.grade_status==='pending'?`客观题 ${row.objective_score} · 待批阅`:data.paper?.scaledScore && row.point_get != null ? <>{row.point_get} / 100<small className="member-account">卷面 {row.raw_point_get} / {data.paper.total_point}</small></> : row.grade_status==='legacy'?`${row.point_get}（历史成绩）`:row.point_get}</td><td>
+   <div className="exam-attempt-actions">
+     {row.state==='submitted' && row.history_id && <>
+       <button className="ghost-button" disabled={busy} onClick={()=>selectAnswer(row.history_id!)}>查看答卷 / 批阅</button>
+       {data.paper?.canReturn && <button className="ghost-button return-attempt" type="button" disabled={busy || refreshing}
+         onClick={()=>{setReturnError('');setReturnRow(row);}}>退回重考</button>}
+     </>}
+     {row.returned_id && <button className="ghost-button" type="button" disabled={busy} onClick={()=>selectAnswer(row.returned_id!)}>查看退回卷</button>}
+     {row.state!=='submitted' && !row.returned_id && '—'}
+   </div>
+ </td></tr>)}</tbody></table></div><div className="pagination-bar"><button className="ghost-button" disabled={page<=1} onClick={()=>setPage(v=>v-1)}>上一页</button><span>第 {page} 页</span><button className="ghost-button" disabled={!data||page*20>=data.total} onClick={()=>setPage(v=>v+1)}>下一页</button></div></section>
  {audience&&<ExamAudienceDialog paperId={Number(id)} publish={false} onClose={()=>setAudience(false)} onSaved={()=>{setAudience(false);setMessage('考试成员已更新');setTick(v=>v+1);}}/>}
+ {returnRow && <dialog className="category-access-dialog department-member-dialog exam-return-dialog" ref={returnDialog}
+   aria-labelledby="return-exam-title" onCancel={e=>{e.preventDefault();if(!busy)setReturnRow(undefined);}}>
+   <h2 id="return-exam-title">退回答卷，允许重考？</h2>
+   <div className="department-member-card">
+     <strong>{returnRow.name} · {returnRow.username}</strong>
+     <span>{data?.paper?.name} · 答卷 #{returnRow.history_id}</span>
+   </div>
+   <p>原答卷保留供查阅，原成绩不再计入统计。考生下次进入时从空白卷开始，重新计时 {data?.paper?.duration} 分钟。</p>
+   {data?.config.closes_at && <p>整场截止时间仍为 <strong>{date(data.config.closes_at)}</strong>，届时自动收卷。</p>}
+   {returnError && <div className="error-banner" role="alert">{returnError}</div>}
+   <div className="secondary-actions">
+     <button className="ghost-button" type="button" disabled={busy} onClick={()=>setReturnRow(undefined)}>取消</button>
+     <button className="primary-button" type="button" disabled={busy} onClick={()=>void returnExam()}>{busy?'正在退回…':'确认退回'}</button>
+   </div>
+ </dialog>}
  {answer && <section ref={answerPanel} className="panel exam-review-panel">
    <div className="panel-heading">
      <h3>答卷 #{answer.historyId}</h3>
      <button className="ghost-button" type="button" disabled={busy} onClick={dismissAnswer}>关闭答卷</button>
    </div>
-   {answer.scaledScore && <p>{answer.finalScore == null ? '待批阅' : `百分制成绩 ${answer.finalScore} / 100 · 卷面 ${answer.score} / ${answer.rawTotal}`}</p>}
+   {answer.returned ? <p className="exam-notice">此卷已退回，仅供查阅，不计入成绩。</p>
+     : answer.scaledScore && <p>{answer.finalScore == null ? '待批阅' : `百分制成绩 ${answer.finalScore} / 100 · 卷面 ${answer.score} / ${answer.rawTotal}`}</p>}
    {answer.questions.map((question, index) => {
      const response = answer.answers[question.questionId];
      const title = new DOMParser().parseFromString(question.content || '', 'text/xml').querySelector('title')?.textContent || '题目';
@@ -254,7 +311,7 @@ export function ExamManagementPage(){
        </label>}
      </article>;
    })}
-   {gradeQuestions.length > 0 && <div className="exam-review-footer">
+   {!answer.returned && gradeQuestions.length > 0 && <div className="exam-review-footer">
      {reviewError && <p className="error-banner" role="alert">{reviewError}</p>}
      {answer.canGrade ? <>
        <p>填空题未填人工分时沿用系统初判，输入 0 即给零分。简答题须逐题评分后提交，暂存可保留未评分题。</p>

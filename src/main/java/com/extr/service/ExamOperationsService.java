@@ -52,10 +52,15 @@ public class ExamOperationsService {
   var configuration=config(paper);
   long now=System.currentTimeMillis();Object close=configuration.get("closes_at");
   boolean ended=close!=null&&((Number)close).longValue()<=now || db.queryForObject("select count(*) from et_exam_paper p where p.id=? and (p.status=2 or exists(select 1 from et_exam_end e where e.paper_id=p.id))",Integer.class,paper)>0;
-  String state="case when h.id is null then '"+(ended?"absent":"not_started")+"' when h.submit_time is not null then 'submitted' when s.deadline<="+now+" then 'collecting' else 'in_progress' end";
+  boolean canReturn=((Number)paperInfo.get("status")).intValue()==1 && !ended
+    && (!(configuration.get("opens_at") instanceof Number opens) || opens.longValue()<=now);
+  paperInfo.put("canReturn",canReturn);
+  String state="case when h.id is null then '"+(ended?"absent":"not_started")+"'"
+    +" when s.grade_status='returned' then '"+(ended?"absent":"returned")+"'"
+    +" when h.submit_time is not null then 'submitted' when s.deadline<="+now+" then 'collecting' else 'in_progress' end";
   var stats=db.queryForList("select "+state+" state,count(*) amount"+from+" group by "+state,args.toArray());
   int pending=db.queryForObject("select count(*)"+from+" and s.grade_status='pending'",Integer.class,args.toArray());
-  if(!filter.isBlank()){require(List.of("not_started","absent","in_progress","collecting","submitted","pending","failed").contains(filter),"状态筛选无效");
+  if(!filter.isBlank()){require(List.of("not_started","absent","returned","in_progress","collecting","submitted","pending","failed").contains(filter),"状态筛选无效");
    if(filter.equals("pending"))from+=" and s.grade_status='pending'";
    else if(filter.equals("failed")){
     if(basis.scaled()){
@@ -66,7 +71,12 @@ public class ExamOperationsService {
    else {from+=" and ("+state+")=?";args.add(filter);}}
   int total=db.queryForObject("select count(*)"+from,Integer.class,args.toArray());
   var paged=new ArrayList<>(args);paged.add(size);paged.add((page-1)*size);
-  var items=db.queryForList("select u.id,u.username,coalesce(nullif(u.truename,''),u.username) name,h.id history_id,h.create_time,h.submit_time,h.point_get,s.deadline,s.answered,s.objective_score,s.pending_count,s.grade_status,s.submit_kind,s.version,"+state+" state"+from+" order by u.id limit ? offset ?",paged.toArray());
+  var items=db.queryForList("select u.id,u.username,coalesce(nullif(u.truename,''),u.username) name,h.id history_id,h.create_time,h.submit_time,h.point_get,s.deadline,s.answered,s.objective_score,s.pending_count,s.grade_status,s.submit_kind,s.version,"
+    +"(select max(r.history_id) from et_exam_summary r where r.paper_id=h.exam_paper_id and r.user_id=u.id and r.grade_status='returned') returned_id,"
+    +state+" state"+from+" order by u.id limit ? offset ?",paged.toArray());
+  for(var row:items) if("returned".equals(row.get("grade_status"))){
+    for(String key:List.of("history_id","create_time","submit_time","point_get","deadline","answered","objective_score","pending_count","submit_kind","version"))row.put(key,null);
+  }
   if(basis.scaled()){
    paperInfo.put("scaledScore",true);paperInfo.put("initialPassPercent",basis.policy().percent());
    for(var row:items){

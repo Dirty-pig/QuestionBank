@@ -9,6 +9,7 @@ export const studentExamStates: Record<ExamState, {
   priority: number; label: string; action: string; destination: 'exam' | 'exam-report' | null;
 }> = {
   in_progress: { priority: 0, label: '作答中', action: '继续答题', destination: 'exam' },
+  returned: { priority: 1, label: '已退回 · 待重考', action: '重新考试', destination: 'exam' },
   not_started: { priority: 1, label: '未参加', action: '进入考试', destination: 'exam' },
   not_open: { priority: 2, label: '尚未开放', action: '尚未开放', destination: null },
   pending: { priority: 3, label: '已交卷 · 待批阅', action: '查看答卷', destination: 'exam-report' },

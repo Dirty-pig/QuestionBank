@@ -10,6 +10,11 @@ public class ExamManagementController {
  @GetMapping public Object list(@PathVariable int paper,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int size,@RequestParam(defaultValue="") String search,@RequestParam(defaultValue="") String state){return ops.list(paper,page,size,search,state);}
  @PutMapping("/settings") public Object settings(@PathVariable int paper,@RequestBody ExamOperationsService.Settings settings,@AuthenticationPrincipal UserInfo user){return ops.settings(paper,settings,user.getUserid());}
  @GetMapping("/answers/{id}") public Object answer(@PathVariable int paper,@PathVariable int id){return exams.adminAnswer(paper,id);}
+ @PostMapping("/answers/{id}/return")
+ public Object returnAnswer(@PathVariable int paper, @PathVariable int id,
+         @RequestBody MemberExamService.ReturnRequest request, @AuthenticationPrincipal UserInfo user) {
+  return exams.returnForRetake(paper, id, request, user.getUserid());
+ }
  @GetMapping("/analysis") public ExamAnalysisService.Result analysis(@PathVariable int paper){return analysis.analyze(paper);}
  private final java.util.concurrent.Semaphore exportSlots=new java.util.concurrent.Semaphore(1);
  @GetMapping("/export") public void export(@PathVariable int paper,jakarta.servlet.http.HttpServletResponse response)throws java.io.IOException {
