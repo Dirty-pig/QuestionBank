@@ -1,5 +1,6 @@
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {memo,useCallback,useEffect,useRef,useState} from 'react';
 import {Link,useParams,useSearchParams} from 'react-router-dom';
+import {questionImageUrl} from '../api';
 import {ExamAudienceDialog} from '../components/ExamAudienceDialog';
 type Row={id:number;version:number|null;returned_id:number|null;name:string;username:string;history_id:number|null;state:string;grade_status:string;point_get:number|null;raw_point_get?:number|null;objective_score:number;answered:number;create_time:string;submit_time:string;deadline:number;submit_kind:string};
 type Data={paper?:{canReturn:boolean;name:string;total_point:number;pass_point:number;duration:number;scaledScore?:boolean;initialPassPercent?:number};items:Row[];total:number;stats:Array<{state:string;amount:number}>;pending:number;config:{opens_at:number|null;closes_at:number|null;version:number}};
@@ -38,6 +39,56 @@ function stepScore(input: HTMLInputElement, direction: number) {
   const value = Math.min(maximum, Math.max(0, Math.round(((Number.isFinite(current) ? current : 0) + direction * 0.5) * 10) / 10));
   return String(value);
 }
+
+// Use the submitted paper snapshot even if the question bank has since changed.
+function reviewOptions(xml: Document, field: 'choiceList' | 'choiceImgList') {
+  const values = new Map<string, string>();
+  for (const entry of xml.querySelectorAll(field + ' > entry')) {
+    const key = entry.children[0]?.textContent?.trim();
+    if (key) values.set(key, entry.children[1]?.textContent ?? '');
+  }
+  return values;
+}
+
+function reviewImage(path: string | undefined, label: string) {
+  const file = path?.trim().replace(/\\/g, '/');
+  if (!file || !/^\/?files\//.test(file) || file.split('/').includes('..')) return null;
+  const url = questionImageUrl(file);
+  return <a className="review-image" href={url} target="_blank" rel="noreferrer">
+    <img src={url} alt={label} loading="lazy" />
+  </a>;
+}
+
+const ReviewPrompt = memo(function ReviewPrompt({question, number, response}: {
+  question: ReviewQuestion; number: number; response?: string;
+}) {
+  const xml = new DOMParser().parseFromString(question.content || '', 'text/xml');
+  const title = xml.querySelector('title')?.textContent || '题目';
+  const choice = question.questionTypeId === 1 || question.questionTypeId === 2;
+  const texts = reviewOptions(xml, 'choiceList');
+  const images = reviewOptions(xml, 'choiceImgList');
+  const keys = Array.from(new Set([...texts.keys(), ...images.keys()]));
+  const selected = new Set((response || '').toUpperCase().match(/[A-Z]/g));
+  const expected = new Set((question.answer || '').toUpperCase().match(/[A-Z]/g));
+  return <>
+    <h4>{number}. {title}（{question.questionPoint}分）</h4>
+    {reviewImage(xml.querySelector('titleImg')?.textContent ?? '', '题干附图')}
+    {choice && (keys.length ? <ul className="review-options" aria-label="试题选项">
+      {keys.map(key => {
+        const picked = selected.has(key.toUpperCase());
+        const correct = expected.has(key.toUpperCase());
+        return <li key={key} className={picked ? 'is-picked' : undefined}>
+          <b>{key}.</b>
+          <span>{texts.get(key)}{reviewImage(images.get(key), '选项 ' + key + ' 附图')}</span>
+          {(picked || correct) && <span className="review-option-tags">
+            {picked && <small>考生已选</small>}
+            {correct && <small className="is-key">参考答案</small>}
+          </span>}
+        </li>;
+      })}
+    </ul> : <p className="exam-reference-text">本次试卷未保存选项内容。</p>)}
+  </>;
+});
 
 export function ExamManagementPage(){
  const {examPaperId:id}=useParams();
@@ -266,7 +317,6 @@ export function ExamManagementPage(){
      : answer.scaledScore && <p>{answer.finalScore == null ? '待批阅' : `百分制成绩 ${answer.finalScore} / 100 · 卷面 ${answer.score} / ${answer.rawTotal}`}</p>}
    {answer.questions.map((question, index) => {
      const response = answer.answers[question.questionId];
-     const title = new DOMParser().parseFromString(question.content || '', 'text/xml').querySelector('title')?.textContent || '题目';
      const isFill = question.questionTypeId === 4;
      const manualScore = officialMarks.get(question.questionId);
      const entered = scores[question.questionId]?.trim();
@@ -274,7 +324,7 @@ export function ExamManagementPage(){
      const fieldError = scoreError?.questionId === question.questionId ? scoreError.message : invalidScore
        ? `第 ${index + 1} 题：请输入 0～${question.questionPoint} 的分数，最多保留一位小数。` : '';
      return <article className="exam-review-card" key={question.questionId}>
-       <h4>{index + 1}. {title}（{question.questionPoint}分）</h4>
+       <ReviewPrompt question={question} number={index + 1} response={response?.answer} />
        <p className="exam-answer-text"><b>成员答案：</b>{response?.answer || '未作答'}</p>
        {response?.images?.map(src => <a key={src} href={'/' + src.replace(/^\//, '')} target="_blank" rel="noreferrer">查看作答图片 </a>)}
        <p className="exam-reference-text"><b>参考答案：</b>{question.answer}</p>
