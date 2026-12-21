@@ -53,7 +53,10 @@ public interface QuestionService {
 	 * 
 	 * @param question
 	 */
-	public void addQuestion(Question question);
+	QuestionDuplicateCheck.Review addQuestion(Question question, String reviewToken);
+	default void addQuestion(Question question) {
+		if (addQuestion(question, null) != null) throw new IllegalArgumentException("发现相似试题，请先核对");
+	}
 
 	public void deleteQuestionByQuestionId(int questionId);
 
@@ -135,7 +138,8 @@ public interface QuestionService {
 	 * @param filePath
 	 * @param username
 	 */
-	public void uploadQuestions(String filePath,String username,int userId,int fieldId);
+	QuestionDuplicateCheck.Outcome uploadQuestions(QuestionDuplicateCheck.ImportRequest request,
+			String username, int userId, int fieldId, boolean legacy);
 	
 	/**
 	 * 获取一个最小的，具有point的fieldid，用于首页取默认field

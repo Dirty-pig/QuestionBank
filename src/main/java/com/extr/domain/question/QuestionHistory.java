@@ -9,10 +9,19 @@ public class QuestionHistory implements Comparable<QuestionHistory> {
 	 */
 	private int examPaperId;
 	private int questionId;
+    // Stored only in practice XML. Earlier records prove one submission, not its repetition count.
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private int practiceCount;
+    public int recordedAttempts() { return examPaperId == 0 ? Math.max(1, practiceCount) : 0; }
+    public void recordAttempts(int count) { practiceCount = count; }
 	private Date time;
 	private String answer;
 	private String myAnswer;
 	private boolean isRight;
+	/** null in legacy XML; subjective answers then need self review. */
+	private String gradingStatus;
+	public String getGradingStatus() { return gradingStatus; }
+	public void setGradingStatus(String value) { gradingStatus = value; }
 	private int questionTypeId;
 	private int pointId;
 	/**
