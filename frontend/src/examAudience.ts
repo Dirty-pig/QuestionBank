@@ -9,6 +9,11 @@ async function call<T>(path:string,init?:RequestInit):Promise<T> {
   return value;
 }
 export const fetchAudience=(id:number,signal?:AbortSignal)=>call<Audience>(`/exam-papers/${id}/audience`,{signal});
-export const fetchCandidates=(stageId:number,search:string,page:number,all=false,signal?:AbortSignal)=>call<Candidates>(`/exam-candidates?${new URLSearchParams({stageId:String(stageId),search,page:String(page),all:String(all)})}`,{signal});
+export function fetchCandidates(stageId:number, search:string, group:string, page:number, all=false, signal?:AbortSignal) {
+  const params = new URLSearchParams({stageId:String(stageId), search, page:String(page), all:String(all)});
+  if (group === 'unassigned') params.set('unassigned', 'true');
+  else if (group.startsWith('group:')) params.set('department', group.slice(6));
+  return call<Candidates>(`/exam-candidates?${params}`, {signal});
+}
 export const saveAudience=(id:number,version:number,memberIds:number[],publish:boolean)=>call<{result:string}>(`/exam-papers/${id}/${publish?'publish':'audience'}`,{method:publish?'POST':'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,memberIds})});
 export const fetchMemberStages=()=>call<{stages:MemberStage[];assignments:Array<{userId:number;stageId:number}>}>('/member-stages');

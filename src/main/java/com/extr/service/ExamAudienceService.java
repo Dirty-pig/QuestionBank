@@ -47,14 +47,21 @@ public class ExamAudienceService {
         }
         return sql.append(" else -1 end").toString();
     }
-    public Map<String,Object> candidates(int stageId,String search,int page,boolean all) {
+    public Map<String,Object> candidates(int stageId,String search,int page,boolean all,String department,boolean unassigned) {
         var stages=stages();
         check((stageId==0 || stages.stream().anyMatch(stage->((Number)stage.get("id")).intValue()==stageId)) && page>0 && page<=100000 && search.length()<=100,HttpStatus.BAD_REQUEST,"成员筛选参数无效");
+        check(department.length()<=40 && (!unassigned || department.isEmpty()),HttpStatus.BAD_REQUEST,"组别筛选参数无效");
         String expression=stageExpression(stages);
         String where=" from et_user u where u.enabled='1' and exists(select 1 from et_r_user_role r where r.user_id=u.id and r.role_id=3) and not exists(select 1 from et_r_user_role r where r.user_id=u.id and r.role_id<>3)";
         List<Object> args=new ArrayList<>();
         if(stageId!=0){where+=" and ("+expression+")=?";args.add(stageId);}
         if(!search.isBlank()){where+=" and instr(lower(concat(coalesce(u.truename,''),' ',u.username,' ',coalesce(u.email,''))),lower(?))>0";args.add(search.trim());}
+        if (unassigned) {
+            where += " and coalesce(trim(u.department), '') = ''";
+        } else if (!department.isEmpty()) {
+            where += " and trim(u.department) = ?";
+            args.add(department);
+        }
         int total=db.queryForObject("select count(*)"+where,Integer.class,args.toArray());
         check(!all || total<=5000,HttpStatus.BAD_REQUEST,"筛选结果超过5000人，请缩小范围");
         String sql="select u.id,u.username,u.truename,u.enabled,"+expression+" stage_id"+where+" order by u.id limit ? offset ?";
