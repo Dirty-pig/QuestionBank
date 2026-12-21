@@ -5,6 +5,6 @@
 http://{$QB_HTTP_IP:127.0.0.1}:{$QB_HTTP_PORT:8443} {
 	bind {$QB_HTTP_IP:127.0.0.1}
 	@root path /
-	redir @root /app/login 302
+	redir @root /app/ 302
 	reverse_proxy 127.0.0.1:{$EXAMXX_PORT:8080}
 }
