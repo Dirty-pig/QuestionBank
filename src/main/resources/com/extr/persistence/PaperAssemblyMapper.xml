@@ -79,4 +79,44 @@
     where <include refid="eligible"/>
     order by q.id limit 2001
   </select>
+  <sql id="selfAssessmentJoins">
+    from et_question q
+    join et_question_2_point r on r.question_id=q.id
+    join et_knowledge_point p on p.point_id=r.point_id and p.state=1
+    join et_field f on f.field_id=p.field_id and f.state=1
+    join et_question_2_answer_stage a on a.question_id=q.id
+    join et_answer_stage s on s.stage_id=a.stage_id and s.state=1
+  </sql>
+  <sql id="selfAssessmentEligible">
+    <include refid="eligible"/> and q.question_type_id in (1,2,4)
+    and not exists(select 1 from et_knowledge_point unavailable
+                   where unavailable.point_name=p.point_name and coalesce(unavailable.state,0) != 1)
+  </sql>
+  <select id="selfAssessmentBanks" resultType="com.extr.controller.domain.SelfAssessment$BankCount" timeout="5">
+    select s.stage_id stageId, f.field_id fieldId, count(distinct q.id) questionCount
+    <include refid="selfAssessmentJoins"/>
+    where <include refid="selfAssessmentEligible"/> and f.field_id in
+    <foreach collection="fieldIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    group by s.stage_id,f.field_id
+    order by s.stage_id,f.field_id
+  </select>
+  <select id="selfAssessmentPool" resultType="int" timeout="5">
+    select distinct q.id
+    <include refid="selfAssessmentJoins"/>
+    where <include refid="selfAssessmentEligible"/> and s.stage_id=#{stageId} and f.field_id=#{fieldId}
+    order by q.id
+  </select>
+  <select id="selfAssessmentQuestions" resultType="com.extr.controller.domain.QuestionQueryResult" timeout="5">
+    select q.id questionId,q.content,q.answer,q.question_type_id questionTypeId,q.points questionPoint,
+      p.point_id knowledgePointId,p.point_name pointName,f.field_name fieldName
+    from et_question q join (
+      select q.id question_id,min(p.point_id) point_id
+      <include refid="selfAssessmentJoins"/>
+      where <include refid="selfAssessmentEligible"/> and s.stage_id=#{stageId} and f.field_id=#{fieldId}
+        and q.id in <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+      group by q.id
+    ) selected on selected.question_id=q.id
+    join et_knowledge_point p on p.point_id=selected.point_id
+    join et_field f on f.field_id=p.field_id
+  </select>
 </mapper>

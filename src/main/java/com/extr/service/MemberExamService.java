@@ -81,17 +81,19 @@ public class MemberExamService {
         result.put("deadline",state.deadline);result.put("revision",state.revision);result.put("submitted",history.getSubmitTime()!=null);
         result.put("draftAnswers",state.answers);
         List<Map<String,Object>> items=new ArrayList<>();
-        for(QuestionQueryResult q:questions(history.getContent())) {
-            var dom=Jsoup.parseBodyFragment(new QuestionAdapter(q,baseUrl).getUserExamPaper());
-            dom.select(".question-id,.knowledge-point-id,.question-type-id,.question-type").remove();
-            String html=Jsoup.clean(dom.body().html(),Safelist.relaxed().addTags("form","input","textarea")
-                    .addAttributes(":all","class").addAttributes("input","type","value","name").addAttributes("textarea","rows"));
-            items.add(Map.of("question",Map.of("questionId",q.getQuestionId(),"questionTypeId",q.getQuestionTypeId(),
-                    "questionPoint",q.getQuestionPoint(),"knowledgePointId",q.getKnowledgePointId()),"html",html));
-        }
+        for(QuestionQueryResult q:questions(history.getContent())) items.add(answerableQuestion(q, baseUrl));
         result.put("items",items);
         if (entryToken != null && history.getSubmitTime() == null) recordEntry(history.getHistId(), entryToken);
         return result;
+    }
+
+    static Map<String,Object> answerableQuestion(QuestionQueryResult question, String baseUrl) {
+        var dom = Jsoup.parseBodyFragment(new QuestionAdapter(question, baseUrl).getUserExamPaper());
+        dom.select(".question-id,.knowledge-point-id,.question-type-id,.question-type").remove();
+        String html = Jsoup.clean(dom.body().html(), Safelist.relaxed().addTags("form","input","textarea")
+                .addAttributes(":all","class").addAttributes("input","type","value","name").addAttributes("textarea","rows"));
+        return Map.of("question", Map.of("questionId", question.getQuestionId(), "questionTypeId", question.getQuestionTypeId(),
+                "questionPoint", question.getQuestionPoint(), "knowledgePointId", question.getKnowledgePointId()), "html", html);
     }
 
     private String normalizeEntryToken(String value) {
