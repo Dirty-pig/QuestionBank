@@ -295,12 +295,12 @@ export function ExamManagementPage(){
  {audience&&<ExamAudienceDialog paperId={Number(id)} publish={false} onClose={()=>setAudience(false)} onSaved={()=>{setAudience(false);setMessage('考试成员已更新');setTick(v=>v+1);}}/>}
  {returnRow && <dialog className="category-access-dialog department-member-dialog exam-return-dialog" ref={returnDialog}
    aria-labelledby="return-exam-title" onCancel={e=>{e.preventDefault();if(!busy)setReturnRow(undefined);}}>
-   <h2 id="return-exam-title">退回答卷，允许重考？</h2>
+ <h2 id="return-exam-title">退回答卷给考生修改？</h2>
    <div className="department-member-card">
      <strong>{returnRow.name} · {returnRow.username}</strong>
      <span>{data?.paper?.name} · 答卷 #{returnRow.history_id}</span>
    </div>
-   <p>原答卷保留供查阅，原成绩不再计入统计。考生下次进入时从空白卷开始，重新计时 {data?.paper?.duration} 分钟。</p>
+   <p>考生可以修改原来的答案和附件，再次提交。重新打开时从上次交卷的剩余时间继续倒计时。</p>
    {data?.config.closes_at && <p>整场截止时间仍为 <strong>{date(data.config.closes_at)}</strong>，届时自动收卷。</p>}
    {returnError && <div className="error-banner" role="alert">{returnError}</div>}
    <div className="secondary-actions">

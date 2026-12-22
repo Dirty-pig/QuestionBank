@@ -6,7 +6,7 @@ import type { StudentExamPaper } from '../types';
 
 const stateDescriptions: Record<StudentExamPaper['examState'], string> = {
   not_started: '请在规定时间内完成作答并提交。',
-  returned: '管理员已退回上次答卷。重新进入后从空白卷开始计时，整场考试截止时间不变。',
+  returned: '管理员已退回答卷。重新进入可修改原来的答案和附件，从上次交卷的剩余时间继续倒计时。',
   not_open: '考试尚未开放，请在开放后进入作答。',
   closed: '考试已截止，无法再进入作答。',
   in_progress: '已开始本场考试，可继续作答并提交。',

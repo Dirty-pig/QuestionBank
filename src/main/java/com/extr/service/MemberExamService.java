@@ -44,14 +44,29 @@ public class MemberExamService {
         audience.lockScope(paperId);
         locks.lockUser(userId);
         audience.requireAllowed(paperId,userId);
-        ExamHistory history=currentAttempt(userId,paperId);
+        ExamHistory history=locks.latest(userId,paperId);
         ExamPaper paper=papers.getExamPaperById(paperId);
-        if(history==null) {
+        boolean resumeReturned = returned(history);
+        if(history==null || resumeReturned) {
             operations.canStart(paperId);
             check(paper!=null && paper.getStatus()==1 && paper.getContent()!=null, HttpStatus.NOT_FOUND,"试卷未发布或不存在");
-            questions(paper.getContent());
+            ExamHistory previous = history;
+            String content = resumeReturned ? previous.getContent() : paper.getContent();
+            questions(content);
             history=new ExamHistory();history.setUserId(userId);history.setExamPaperId(paperId);
-            history.setContent(paper.getContent());history.setCreateTime(new Date());history.setDuration(paper.getDuration());
+            history.setContent(content);history.setCreateTime(new Date());history.setDuration(paper.getDuration());
+            if (resumeReturned) {
+                // Keep the submitted version intact while giving the member an editable copy.
+                MemberExamState draft = snapshot(previous, paper);
+                long remaining = remainingAtSubmission(previous, draft);
+                check(remaining > 0, HttpStatus.CONFLICT, "原答卷交卷时已无剩余答题时间");
+                if (draft.answers == null) draft.answers = new HashMap<>();
+                draft.revision = 0;
+                long started = history.getCreateTime().getTime();
+                draft.deadline = operations.deadline(paperId, started, remaining);
+                history.setDuration(Math.max(1, draft.durationSeconds / 60));
+                history.setAnswerSheet(Object2Xml.toXml(draft));
+            }
             exams.addUserExamHistory(history);
         }
         MemberExamState state=state(history,paper);
@@ -134,6 +149,13 @@ public class MemberExamService {
     }
     private boolean returned(ExamHistory history) {
         return history != null && history.getSubmitTime() != null && "returned".equals(gradingStatus(history.getHistId()));
+    }
+
+    private long remainingAtSubmission(ExamHistory history, MemberExamState snapshot) {
+        Long recordedAt = operations.jdbc().queryForObject(
+                "select submitted_at from et_exam_summary where history_id=?", Long.class, history.getHistId());
+        long submittedAt = recordedAt == null ? history.getSubmitTime().getTime() : recordedAt;
+        return Math.max(0, snapshot.deadline - submittedAt);
     }
     private ExamHistory currentAttempt(int userId, int paperId) {
         // A returned last attempt means no current attempt. Never fall back to an older submission.
@@ -287,7 +309,7 @@ public class MemberExamService {
     }
     public record ReturnRequest(int userId, JsonNode version) {}
 
-    /** Keep the submitted XML and grading evidence immutable. Entry creates a new timed attempt. */
+    /** Preserve the submitted version so it can seed the editable answer sheet on re-entry. */
     @Transactional
     public Map<String,Object> returnForRetake(int paper, int id, ReturnRequest request, int actor) {
         check(request != null && request.userId() > 0 && request.version() != null
@@ -309,6 +331,8 @@ public class MemberExamService {
         audience.requireAllowed(paper, user);
         var prior = db.queryForList("select grade_status from et_exam_summary where history_id=? for update", String.class, id);
         if (prior.isEmpty()) index(h, state(h, exam), "legacy");
+        check(remainingAtSubmission(h, snapshot(h, exam)) > 0, HttpStatus.CONFLICT,
+                "原答卷交卷时已无剩余答题时间，无法退回修改");
         int changed = db.update("""
             update et_exam_summary set grade_status='returned', version=version+1
             where history_id=? and paper_id=? and user_id=? and submitted_at is not null
