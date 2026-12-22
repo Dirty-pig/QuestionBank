@@ -7,23 +7,13 @@ import { DepartmentManagementDialog } from '../components/DepartmentManagementDi
 import { MemberDepartmentDialog } from '../components/MemberDepartmentDialog';
 import { MemberRoleButton } from '../components/MemberRoleButton';
 import { AccountFields, accountFieldsError, emptyAccountFields } from '../components/AccountFields';
+import { AccountTableCells, AccountTableHeadings, accountColumnCount } from '../components/AccountTableCells';
 import { useAuth } from '../App';
 import { isSuperAdmin } from '../permissions';
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { createAdminUser, disableAdminUser, enableAdminUser, fetchAdminUsers, fetchDepartments } from '../api';
 import type { AdminListPayload, AdminUserItem } from '../types';
-
-function formatDate(value?: string) {
-  if (!value) {
-    return '-';
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
 
 const defaultMemberQuery = { search: '', group: '', page: 1 };
 
@@ -216,34 +206,20 @@ export function AdminUsersPage() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>ID</th>
-                  <th>成员</th>
-                  <th>邮箱</th>
-                  <th>部门</th>
+                  <AccountTableHeadings />
                   <th>题库权限</th>
-                  <th>成员阶段（按注册时间）</th>
-                  <th>注册时间</th>
-                  <th>状态</th>
+                  <th>工程师阶段</th>
                   <th>操作</th>
                 </tr>
               </thead>
               <tbody>
-                {loading && <tr><td colSpan={9} role="status">正在加载成员…</td></tr>}
-                {payload?.items.length === 0 && <tr><td colSpan={9}>没有符合条件的成员</td></tr>}
+                {loading && <tr><td colSpan={accountColumnCount + 3} role="status">正在加载成员…</td></tr>}
+                {!loading && payload?.items.length === 0 && <tr><td colSpan={accountColumnCount + 3}>没有符合条件的成员</td></tr>}
                 {payload?.items.map((item) => (
                   <tr key={item.id}>
-                    <td>{item.id}</td>
-                    <td>
-                      {item.truename?.trim() || item.username}
-                      {item.truename?.trim() && item.truename.trim() !== item.username &&
-                        <small className="member-account">{item.username}</small>}
-                    </td>
-                    <td>{item.email || '-'}</td>
-                    <td>{item.department || '-'}</td>
+                    <AccountTableCells account={item} />
                     <td>{permissions[item.id]?.mode==='ALL'?'全部分类（含后续新增）':permissions[item.id]?.fields.map(f=>f.fieldName).join('、')||'暂无题库权限'}</td>
                     <td>{stages.find(stage=>stage.id===memberStages[item.id])?.name || '读取中'}</td>
-                    <td>{formatDate(item.create_date)}</td>
-                    <td>{item.enabled === '1' ? '启用' : '注销'}</td>
                     <td><div className="member-list-actions">
                       <Link className="ghost-button" to={`/admin/users/${item.id}/exam-history`}>考试报告</Link>
                       <button className="ghost-button" type="button" onClick={()=>setEditing(item)}>设置题库权限</button>

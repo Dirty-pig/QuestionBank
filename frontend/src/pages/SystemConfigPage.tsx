@@ -1,6 +1,7 @@
 import { DepartmentSelect } from '../components/DepartmentSelect';
 import { MemberRoleButton } from '../components/MemberRoleButton';
 import { AccountFields, accountFieldsError, emptyAccountFields } from '../components/AccountFields';
+import { AccountTableCells, AccountTableHeadings, accountColumnCount } from '../components/AccountTableCells';
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { createAdminAdmin, disableAdminUser, enableAdminUser, fetchAdminSystemConfig } from '../api';
@@ -123,40 +124,30 @@ export function SystemConfigPage() {
         <section className="panel">
           <div className="panel-heading">
             <h2>管理员列表</h2>
-            <span>{payload?.adminCount || 0} 项</span>
+            <span>{payload?.adminCount || 0} 人</span>
           </div>
           <div className="table-shell">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>ID</th>
-                  <th>账号</th>
-                  <th>姓名</th>
-                  <th>邮箱</th>
-                  <th>状态</th>
+                  <AccountTableHeadings />
                   <th>操作</th>
                 </tr>
               </thead>
               <tbody>
+                {payload?.admins.length === 0 && <tr><td colSpan={accountColumnCount + 1}>暂无管理员</td></tr>}
                 {payload?.admins.map((item) => (
                   <tr key={item.id}>
-                    <td>{item.id}</td>
-                    <td>{item.username}</td>
-                    <td>{item.truename || '-'}</td>
-                    <td>{item.email || '-'}</td>
-                    <td>{item.enabled === '1' ? '启用' : '禁用'}</td>
-                    <td>{item.username === 'admin' ? <span>超级管理员（受保护）</span> : <>
+                    <AccountTableCells account={item} />
+                    <td>{item.username === 'admin' ? <span>超级管理员（受保护）</span> : <div className="member-list-actions">
                       <MemberRoleButton member={item} roleId={3} onError={setError} onChanged={async () => {
                         setMessage('已降为普通成员，请在成员列表查看');
                         await load(payload.page.pageNo);
                       }} />
-                      <button className="ghost-button" type="button" onClick={() => void handleDisable(item.id)}>
-                        禁用
-                      </button>
-                      <button className="ghost-button" type="button" onClick={() => void handleEnable(item.id)}>
-                        启用
-                      </button>
-                    </>}</td>
+                      {item.enabled === '1'
+                        ? <button className="ghost-button" type="button" onClick={() => void handleDisable(item.id)}>禁用</button>
+                        : <button className="ghost-button" type="button" onClick={() => void handleEnable(item.id)}>启用</button>}
+                    </div>}</td>
                   </tr>
                 ))}
               </tbody>
