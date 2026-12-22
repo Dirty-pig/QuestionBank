@@ -6,6 +6,7 @@ import { DepartmentSelect } from '../components/DepartmentSelect';
 import { DepartmentManagementDialog } from '../components/DepartmentManagementDialog';
 import { MemberDepartmentDialog } from '../components/MemberDepartmentDialog';
 import { MemberRoleButton } from '../components/MemberRoleButton';
+import { AccountFields, accountFieldsError, emptyAccountFields } from '../components/AccountFields';
 import { useAuth } from '../App';
 import { isSuperAdmin } from '../permissions';
 import { FormEvent, useEffect, useState } from 'react';
@@ -24,10 +25,6 @@ function formatDate(value?: string) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-function isWordLike(value: string) {
-  return /^[A-Za-z0-9_]+$/.test(value);
-}
-
 const defaultMemberQuery = { search: '', group: '', page: 1 };
 
 export function AdminUsersPage() {
@@ -44,9 +41,7 @@ export function AdminUsersPage() {
   const [managingDepartments, setManagingDepartments] = useState(false);
   const [departmentMember, setDepartmentMember] = useState<AdminUserItem | null>(null);
   const [departmentRevision, setDepartmentRevision] = useState(0);
-  const [username, setUsername] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [account, setAccount] = useState(emptyAccountFields);
   const [department, setDepartment] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -103,40 +98,27 @@ export function AdminUsersPage() {
     setError('');
     setMessage('');
 
-    if (!username || username.length > 40 || !isWordLike(username)) {
-      setError('用户名只能由 1 到 40 位字母、数字或下划线组成');
+    const validationError = accountFieldsError(account);
+    if (validationError) {
+      setError(validationError);
       return;
     }
     if (department.length > 40) {
       setError('部门小组不能超过40个字符');
       return;
     }
-    if (!email || email.length > 40) {
-      setError('邮箱不能为空，且长度不能超过 40 个字符');
-      return;
-    }
-    if (!/^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/.test(email)) {
-      setError('邮箱格式无效');
-      return;
-    }
-    if (!password.trim() || password.length > 40) {
-      setError('密码须为1至40个字符，且不能全为空格');
-      return;
-    }
 
     setSaving(true);
     try {
       const response = await createAdminUser({
-        username,
-        email,
-        password,
+        truename: account.truename.trim(),
+        email: account.email.trim().toLowerCase(),
+        password: account.password,
         department,
       });
       if (response.result === 'success') {
         setMessage('成员已创建');
-        setUsername('');
-        setEmail('');
-        setPassword('');
+        setAccount(emptyAccountFields);
         setDepartment('');
         setKeyword('');
         setQuery(defaultMemberQuery);
@@ -186,18 +168,7 @@ export function AdminUsersPage() {
             <span>新成员默认无题库权限，创建后在成员列表配置</span>
           </div>
           <form className="filter-grid" onSubmit={handleSubmit}>
-            <label>
-              用户名
-              <input value={username} onChange={(event) => setUsername(event.target.value)} />
-            </label>
-            <label>
-              邮箱
-              <input value={email} onChange={(event) => setEmail(event.target.value)} />
-            </label>
-            <label>
-              密码
-              <input value={password} onChange={(event) => setPassword(event.target.value)} />
-            </label>
+            <AccountFields value={account} onChange={setAccount} />
             <label>
               部门小组
               <DepartmentSelect key={departmentRevision} value={department} onChange={setDepartment} />

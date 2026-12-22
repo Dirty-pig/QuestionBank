@@ -422,7 +422,7 @@ export async function fetchAdminSystemConfig(page = 1): Promise<AdminSystemConfi
   return request<AdminSystemConfigPayload>(`/api/app/admin/system-config?page=${page}`);
 }
 
-export async function createAdminUser(payload: { username: string; password: string; email: string; truename?: string; phone?: string; department?: string; fieldId?: number }): Promise<LegacyMessage> {
+export async function createAdminUser(payload: { truename: string; email: string; password: string; department?: string }): Promise<LegacyMessage> {
   return request<LegacyMessage>('/api/app/admin/users', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json;charset=UTF-8' },

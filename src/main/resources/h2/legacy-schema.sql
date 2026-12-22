@@ -52,7 +52,7 @@ CREATE TABLE et_user (
   expire_date TIMESTAMP,
   add_by INT,
   enabled VARCHAR(1) NOT NULL,
-  truename VARCHAR(64),
+  truename VARCHAR,
   field_id INT,
   department VARCHAR(128),
   last_login_time TIMESTAMP,

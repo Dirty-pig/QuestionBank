@@ -120,6 +120,9 @@ public class AppApiController {
     private com.extr.service.QuestionCatalogService questionCatalog;
     @Autowired
     private UserService userService;
+
+    @Autowired
+    private com.extr.persistence.UserMapper accountUsers;
     @Autowired
     private AuthenticationManager authenticationManager;
 
@@ -154,7 +157,7 @@ public class AppApiController {
                 : user.getUsername().trim();
         String password = user == null || user.getPassword() == null ? ""
                 : user.getPassword();
-        if (!TextLengthValidator.isRequiredTextValid(username)
+        if (username.isBlank()
                 || !TextLengthValidator.isRequiredTextValid(password)) {
             response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
             payload.put("result", "failed");
@@ -240,7 +243,14 @@ public class AppApiController {
                 return message;
             }
         }
-        String email = request.email() == null ? "" : request.email().trim().toLowerCase(Locale.ROOT);
+        return createNamedAccount(request.email(), request.truename(), request.password(),
+                request.department(), administrator, "0", response);
+    }
+
+    private Message createNamedAccount(String emailInput, String nameInput, String rawPassword,
+            String department, boolean administrator, String creator, HttpServletResponse response) {
+        Message message = new Message();
+        String email = emailInput == null ? "" : emailInput.trim().toLowerCase(Locale.ROOT);
         if (!TextLengthValidator.isRequiredTextValid(email)
                 || !email.matches("[a-z0-9._%+\\-]+@seavo\\.com")) {
             response.setStatus(400);
@@ -248,29 +258,36 @@ public class AppApiController {
             message.setMessageInfo("请使用有效的 @seavo.com 公司邮箱（不超过40个字符）");
             return message;
         }
-        if (!TextLengthValidator.isRequiredTextValid(request.password()) || request.password().length() > 40) {
+        if (!TextLengthValidator.isRequiredTextValid(rawPassword) || rawPassword.length() > 40) {
             response.setStatus(400);
             message.setResult("error");
             message.setMessageInfo("密码须为1至40个字符，且不能全为空格");
             return message;
         }
-        if (!TextLengthValidator.isRequiredTextValid(request.truename())) {
+        String name = nameInput == null ? "" : nameInput.strip();
+        if (name.isBlank() || !validAccountName(name)) {
             response.setStatus(400);
             message.setResult("error");
-            message.setMessageInfo("请填写姓名（1至40个字符）");
+            message.setMessageInfo("请填写姓名，邮箱请填在公司邮箱栏");
             return message;
         }
-        // Only the server chooses a role; administrator creation requires a verified invitation.
+        if (!accountUsers.getUserIdsByEmail(email).isEmpty()) {
+            response.setStatus(409);
+            message.setResult("duplicate-username");
+            message.setMessageInfo("该邮箱已有账号，请直接登录");
+            return message;
+        }
         User user = new User();
         user.setUsername(email);
         user.setEmail(email);
-        user.setTruename(request.truename().trim());
-        user.setPassword(request.password());
-        user.setDepartment(request.department());
-        user.setCreator("0");
+        user.setTruename(name);
+        user.setPassword(rawPassword);
+        user.setDepartment(department);
+        user.setCreator(creator);
         user.setCreate_date(new Date());
         user.setFieldId(0);
         if (!validateUserText(user, message)) {
+            response.setStatus(400);
             return message;
         }
         String password = user.getPassword() + "{" + user.getUsername() + "}";
@@ -290,11 +307,11 @@ public class AppApiController {
             if ("duplicate-username".equals(e.getMessage())) {
                 response.setStatus(409);
                 message.setResult(e.getMessage());
-                message.setMessageInfo("该邮箱已注册，请直接登录");
+                message.setMessageInfo("该邮箱已有账号，请直接登录");
             } else {
                 response.setStatus(500);
                 message.setResult("error");
-                message.setMessageInfo("注册失败，请稍后重试");
+                message.setMessageInfo("账号创建失败，请稍后重试");
             }
         }
         return message;
@@ -1489,8 +1506,12 @@ public class AppApiController {
 
     @RequestMapping(value = "/admin/users", method = RequestMethod.POST)
     public @ResponseBody Message adminUserCreate(
-            @org.springframework.web.bind.annotation.RequestBody User user) {
+            @org.springframework.web.bind.annotation.RequestBody User user, HttpServletResponse response) {
         UserInfo userInfo = getCurrentUser();
+        if (user.getUsername() == null) {
+            return createNamedAccount(user.getEmail(), user.getTruename(), user.getPassword(),
+                    user.getDepartment(), false, userInfo == null ? "0" : String.valueOf(userInfo.getUserid()), response);
+        }
         user.setCreate_date(new Date());
         user.setFieldId(0);
         user.setCreator(userInfo == null ? "0" : String.valueOf(userInfo.getUserid()));
@@ -1899,10 +1920,14 @@ public class AppApiController {
         return validateOptionalUserText(user, message);
     }
 
+    private static boolean validAccountName(String value) {
+        return !value.contains("@") && value.codePoints().noneMatch(Character::isISOControl);
+    }
+
     private boolean validateOptionalUserText(User user, Message message) {
-        if (!TextLengthValidator.isOptionalTextValid(user.getTruename())) {
+        if (user.getTruename() != null && !validAccountName(user.getTruename().strip())) {
             message.setResult("error");
-            message.setMessageInfo(TextLengthValidator.message("真实姓名"));
+            message.setMessageInfo("姓名不能包含 @ 或控制字符");
             return false;
         }
         if (!TextLengthValidator.isOptionalTextValid(user.getPhone())) {
