@@ -243,13 +243,20 @@ public class AppApiController {
                 return message;
             }
         }
-        return createNamedAccount(request.email(), request.truename(), request.password(),
-                request.department(), administrator, "0", response);
+        User input = new User();
+        input.setEmail(request.email());
+        input.setTruename(request.truename());
+        input.setPassword(request.password());
+        input.setDepartment(request.department());
+        return createNamedAccount(input, administrator, "0", response);
     }
 
-    private Message createNamedAccount(String emailInput, String nameInput, String rawPassword,
-            String department, boolean administrator, String creator, HttpServletResponse response) {
+    private Message createNamedAccount(User input, boolean administrator, String creator,
+            HttpServletResponse response) {
         Message message = new Message();
+        String emailInput = input.getEmail();
+        String nameInput = input.getTruename();
+        String rawPassword = input.getPassword();
         String email = emailInput == null ? "" : emailInput.trim().toLowerCase(Locale.ROOT);
         if (!TextLengthValidator.isRequiredTextValid(email)
                 || !email.matches("[a-z0-9._%+\\-]+@seavo\\.com")) {
@@ -282,7 +289,8 @@ public class AppApiController {
         user.setEmail(email);
         user.setTruename(name);
         user.setPassword(rawPassword);
-        user.setDepartment(department);
+        user.setDepartment(input.getDepartment());
+        user.setPhone(input.getPhone());
         user.setCreator(creator);
         user.setCreate_date(new Date());
         user.setFieldId(0);
@@ -1509,8 +1517,7 @@ public class AppApiController {
             @org.springframework.web.bind.annotation.RequestBody User user, HttpServletResponse response) {
         UserInfo userInfo = getCurrentUser();
         if (user.getUsername() == null) {
-            return createNamedAccount(user.getEmail(), user.getTruename(), user.getPassword(),
-                    user.getDepartment(), false, userInfo == null ? "0" : String.valueOf(userInfo.getUserid()), response);
+            return createNamedAccount(user, false, String.valueOf(userInfo.getUserid()), response);
         }
         user.setCreate_date(new Date());
         user.setFieldId(0);
@@ -1555,8 +1562,11 @@ public class AppApiController {
 
     @RequestMapping(value = "/admin/admins", method = RequestMethod.POST)
     public @ResponseBody Message adminAdminCreate(
-            @org.springframework.web.bind.annotation.RequestBody User user) {
+            @org.springframework.web.bind.annotation.RequestBody User user, HttpServletResponse response) {
         UserInfo userInfo = getCurrentUser();
+        if (user.getUsername() == null) {
+            return createNamedAccount(user, true, String.valueOf(userInfo.getUserid()), response);
+        }
         user.setCreate_date(new Date());
         user.setFieldId(0);
         user.setCreator(userInfo == null ? "0" : String.valueOf(userInfo.getUserid()));

@@ -1,5 +1,6 @@
 import { DepartmentSelect } from '../components/DepartmentSelect';
 import { MemberRoleButton } from '../components/MemberRoleButton';
+import { AccountFields, accountFieldsError, emptyAccountFields } from '../components/AccountFields';
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { createAdminAdmin, disableAdminUser, enableAdminUser, fetchAdminSystemConfig } from '../api';
@@ -10,10 +11,8 @@ export function SystemConfigPage() {
   const [payload, setPayload] = useState<AdminSystemConfigPayload | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [email, setEmail] = useState('');
-  const [truename, setTruename] = useState('');
+  const [account, setAccount] = useState(emptyAccountFields);
+  const [saving, setSaving] = useState(false);
   const [phone, setPhone] = useState('');
   const [department, setDepartment] = useState('');
   const mode = location.pathname === '/admin/add-admin'
@@ -40,22 +39,23 @@ export function SystemConfigPage() {
     event.preventDefault();
     setMessage('');
     setError('');
+    const validationError = accountFieldsError(account);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+    setSaving(true);
     try {
       const response = await createAdminAdmin({
-        username,
-        password,
-        email,
-        truename,
-        phone,
+        truename: account.truename.trim(),
+        email: account.email.trim().toLowerCase(),
+        password: account.password,
+        phone: phone.trim(),
         department,
-        fieldId: 0,
       });
       if (response.result === 'success') {
         setMessage('管理员已创建');
-        setUsername('');
-        setPassword('');
-        setEmail('');
-        setTruename('');
+        setAccount(emptyAccountFields);
         setPhone('');
         setDepartment('');
         await load();
@@ -64,6 +64,8 @@ export function SystemConfigPage() {
       }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : '创建失败');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -99,32 +101,17 @@ export function SystemConfigPage() {
             <span>填写账号信息，创建业务管理员</span>
           </div>
           <form className="filter-grid" onSubmit={handleSubmit}>
+            <AccountFields value={account} onChange={setAccount} />
             <label>
-              用户名
-              <input value={username} onChange={(event) => setUsername(event.target.value)} />
-            </label>
-            <label>
-              密码
-              <input value={password} onChange={(event) => setPassword(event.target.value)} />
-            </label>
-            <label>
-              邮箱
-              <input value={email} onChange={(event) => setEmail(event.target.value)} />
-            </label>
-            <label>
-              姓名
-              <input value={truename} onChange={(event) => setTruename(event.target.value)} />
-            </label>
-            <label>
-              手机
-              <input value={phone} onChange={(event) => setPhone(event.target.value)} />
+              手机（选填）
+              <input type="tel" autoComplete="tel" maxLength={40} value={phone} onChange={(event) => setPhone(event.target.value)} />
             </label>
             <label>
               部门小组
               <DepartmentSelect value={department} onChange={setDepartment} />
             </label>
-            <button className="primary-button" type="submit">
-              新增管理员
+            <button className="primary-button" type="submit" disabled={saving}>
+              {saving ? '提交中...' : '新增管理员'}
             </button>
           </form>
           {message ? <div className="status-note" style={{ marginTop: 12 }}>{message}</div> : null}
