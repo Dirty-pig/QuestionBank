@@ -1,9 +1,8 @@
 import { FormEvent, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { changeStudentPassword } from '../api';
 
 export function StudentChangePasswordPage() {
-  const navigate = useNavigate();
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
@@ -18,8 +17,8 @@ export function StudentChangePasswordPage() {
       setError('两次密码不一致');
       return;
     }
-    if (password.length < 6 || password.length > 10) {
-      setError('密码长度需要保持在 6 到 10 个字符');
+    if (!password.trim() || password.length > 40) {
+      setError('密码须为1至40个字符，且不能全为空格');
       return;
     }
     setSaving(true);
@@ -27,7 +26,8 @@ export function StudentChangePasswordPage() {
       const response = await changeStudentPassword({ password });
       if (response.result === 'success') {
         setMessage('密码已修改');
-        navigate('/home');
+        setPassword('');
+        setConfirmPassword('');
       } else {
         setError(response.messageInfo || response.result || '修改失败');
       }
@@ -67,7 +67,7 @@ export function StudentChangePasswordPage() {
           </button>
         </form>
         {error ? <div className="error-banner" style={{ marginTop: 12 }}>{error}</div> : null}
-        {message ? <div className="status-note" style={{ marginTop: 12 }}>{message}</div> : null}
+        {message ? <div className="status-note" role="status" style={{ marginTop: 12 }}>{message}</div> : null}
       </section>
     </div>
   );

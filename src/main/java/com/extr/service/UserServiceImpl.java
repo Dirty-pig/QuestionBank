@@ -20,17 +20,21 @@ public class UserServiceImpl implements UserService {
 	@Autowired
 	public UserMapper userMapper;
 
+	@Autowired
+	private com.extr.security.AccountSessions accountSessions;
+
+	@Autowired
+	private DepartmentService departments;
+
 	@Override
 	@Transactional
 	public int addUser(User user) {
+		user.setDepartment(departments.validateForWrite(user.getDepartment()));
 		try {
 			int userId = -1;
 			userMapper.insertUser(user);
 			userId = user.getId();
-			if (user.getRoleListStack() == null)
-				userMapper.grantUserRole(userId, 3);
-			else
-				userMapper.grantUserRole(user.getId(), user.getRoleListStack().get(0).getId());
+			userMapper.grantUserRole(userId, 3);
 			
 			return userId;
 		} catch (Exception e) {
@@ -44,14 +48,12 @@ public class UserServiceImpl implements UserService {
 	@Override
 	@Transactional
 	public int addAdmin(User user) {
+		user.setDepartment(departments.validateForWrite(user.getDepartment()));
 		try {
 			int userId = -1;
 			userMapper.insertUser(user);
 			userId = user.getId();
-			if (user.getRoleListStack() == null)
-				userMapper.grantUserRole(userId, 1);
-			else
-				userMapper.grantUserRole(user.getId(), user.getRoleListStack().get(0).getId());
+			userMapper.grantUserRole(userId, 1);
 			
 			return userId;
 		} catch (Exception e) {
@@ -63,15 +65,14 @@ public class UserServiceImpl implements UserService {
 	}
 
 	@Override
-	public List<User> getUserListByRoleId(int roleId,Page<User> page) {
-		// TODO Auto-generated method stub
-		List<User> userList = userMapper.getUserListByRoleId(roleId, page);
-		return userList;
+	public List<User> getUserListByRoleId(int roleId, Page<User> page, String search, String department, boolean unassigned) {
+		return userMapper.getUserListByRoleId(roleId, page, search, department, unassigned);
 	}
 
 	@Override
+	@Transactional
 	public void updateUser(User user, String oldPassword) {
-		// TODO Auto-generated method stub
+		if (user.getDepartment() != null) user.setDepartment(departments.validateForWrite(user.getDepartment()));
 		userMapper.updateUser(user, oldPassword);
 	}
 
@@ -82,8 +83,13 @@ public class UserServiceImpl implements UserService {
 	}
 
 	@Override
+	@Transactional
 	public void disableUser(int user_id) {
-		// TODO Auto-generated method stub
+		User update = new User();
+		update.setId(user_id);
+		update.setEnabled("0");
+		userMapper.updateUser(update, null);
+		accountSessions.revoke(user_id);
 	}
 
 	
