@@ -27,3 +27,20 @@ webapps/
 
 # Office lock files
 ~$*
+
+# Local secrets, data and generated SPA files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.jks
+*.xlsx
+*.xls
+*.csv
+/uploads/
+/data/
+/backups/
+/src/main/resources/static/resources/app/

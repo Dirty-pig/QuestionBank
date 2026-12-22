@@ -12,7 +12,7 @@
 		#{is_subjective},#{creator},#{paper_type},#{field_id})
 	</insert>
 	<select id="getExamPaperById" resultType="com.extr.domain.exam.ExamPaper">
-		select id,name,content,duration,pass_point,total_point,status,summary,is_visible,answer_sheet,group_id from et_exam_paper
+		select id,name,content,duration,pass_point,total_point,status,summary,is_visible,answer_sheet,group_id,is_subjective,creator,paper_type,field_id from et_exam_paper
 		<where>
 			id = #{examPaperId}
 		</where>
@@ -30,34 +30,34 @@
 	
 	<select id="getExamPaperList4Exam" resultType="com.extr.domain.exam.ExamPaper">
 		select id,name,content,duration,pass_point,total_point,status,summary,is_visible,answer_sheet,group_id,
-		is_subjective,creator,paper_type,field_id from et_exam_paper where paper_type=#{paperType}
-		and status=1
+		is_subjective,creator,paper_type,field_id from et_exam_paper
+		where status=1
+		<if test="paperType != 0">
+			and paper_type=#{paperType}
+		</if>
 		
 	</select>
 	
-	<update id="updateExamPaper" parameterType="com.extr.domain.exam.ExamPaper">
-		update et_exam_paper set 
-		<if test="name != null">
-			name = #{name},
-		</if>
-		<if test="duration != 0">
-			duration = #{duration},
-		</if>
-		<if test="paper_type != null and paper_type neq '-1'">
-			paper_type = #{paper_type},
-		</if>
-		<if test="content != null">
-			content=#{content},
-		</if>
-		<if test="total_point != 0">
-			total_point=#{total_point},
-		</if>
-		<if test="status != -1">
-			status=#{status},
-		</if>
-		id=#{id}
-		where id=#{id}
-	</update>
+    <select id="lockExamPaper" resultType="com.extr.domain.exam.ExamPaper">
+        select id,name,content,duration,pass_point,total_point,status,summary,paper_type
+        from et_exam_paper where id=#{examPaperId} for update
+    </select>
+    <update id="updateExamPaper" parameterType="com.extr.domain.exam.ExamPaper">
+        update et_exam_paper set content=#{content},total_point=#{total_point} where id=#{id} and status=0
+    </update>
+    <update id="updateDraftProperties">
+        update et_exam_paper
+        <set>
+            <if test="patch.name != null">name=#{patch.name},</if>
+            <if test="patch.duration != null">duration=#{patch.duration},</if>
+            <if test="patch.pass_point != null">pass_point=#{patch.pass_point},</if>
+            <if test="patch.total_point != null">total_point=#{patch.total_point},</if>
+            <if test="patch.paper_type != null">paper_type=#{patch.paper_type},</if>
+            <if test="patch.summary != null">summary=#{patch.summary},</if>
+            id=#{id}
+        </set>
+        where id=#{id} and status=0
+    </update>
 	
 	<delete id="deleteExamPaper">
 		delete from et_exam_paper where id=#{id} and status in (0, 2)

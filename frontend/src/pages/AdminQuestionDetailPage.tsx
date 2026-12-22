@@ -2,21 +2,32 @@ import { FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   deleteAdminQuestion,
-  fetchAdminPoints,
   fetchAdminQuestionAnswerStage,
   fetchAdminQuestionDetail,
+  questionImageUrl,
   updateAdminQuestionClassification,
 } from '../api';
-import type { AdminQuestionDetailPayload, AdminPointItem } from '../types';
+import type { AdminQuestionDetailPayload } from '../types';
+import { QuestionCatalogFields } from '../components/QuestionCatalogFields';
+
+function DetailImage({ path, label }: { path?: string; label: string }) {
+  if (!path?.trim()) return null;
+  const url = questionImageUrl(path.trim());
+  return (
+    <a href={url} target="_blank" rel="noreferrer" aria-label={`查看原图：${label}`}>
+      <img className="question-content-img" src={url} alt={label} />
+    </a>
+  );
+}
 
 export function AdminQuestionDetailPage() {
   const navigate = useNavigate();
   const { questionId } = useParams();
   const [payload, setPayload] = useState<AdminQuestionDetailPayload | null>(null);
-  const [points, setPoints] = useState<AdminPointItem[]>([]);
-  const [fieldId, setFieldId] = useState(0);
-  const [pointId, setPointId] = useState(0);
-  const [answerStageId, setAnswerStageId] = useState(0);
+  const [stageName, setStageName] = useState('');
+  const [categoryL1, setCategoryL1] = useState('');
+  const [categoryL2, setCategoryL2] = useState('');
+  const [categoryL3, setCategoryL3] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
@@ -35,26 +46,11 @@ export function AdminQuestionDetailPage() {
           fetchAdminQuestionAnswerStage(id),
         ]);
         setPayload(detail);
+        setCategoryL1(detail.question.categoryL1 || '');
+        setCategoryL2(detail.question.categoryL2 || '');
+        setCategoryL3(detail.question.categoryL3 || '');
 
-        const nextFieldId = detail.fieldList[0]?.fieldId || 0;
-        setFieldId(nextFieldId);
-
-        if (nextFieldId) {
-          const pointsResponse = await fetchAdminPoints(nextFieldId, 1);
-          setPoints(pointsResponse.items);
-        } else {
-          setPoints([]);
-        }
-
-        const currentPointId = detail.question.pointList?.[0] || detail.pointList[0]?.pointId || 0;
-        setPointId(currentPointId);
-        if (stage.object?.stageId) {
-          setAnswerStageId(stage.object.stageId);
-        } else if (detail.question.answerStageId) {
-          setAnswerStageId(detail.question.answerStageId);
-        } else {
-          setAnswerStageId(0);
-        }
+        setStageName(stage.object?.stageName || '');
       } catch (requestError) {
         setError(requestError instanceof Error ? requestError.message : '加载失败');
       }
@@ -63,21 +59,13 @@ export function AdminQuestionDetailPage() {
     void load();
   }, [questionId]);
 
-  const handleFieldChange = async (nextFieldId: number) => {
-    setFieldId(nextFieldId);
-    try {
-      const nextPoints = nextFieldId ? await fetchAdminPoints(nextFieldId, 1) : { items: [] };
-      setPoints(nextPoints.items);
-      const firstPoint = nextPoints.items[0]?.pointId || 0;
-      setPointId(firstPoint);
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : '加载知识类失败');
-    }
-  };
-
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!questionId) {
+      return;
+    }
+    if (!categoryL1 || !categoryL2 || !stageName) {
+      setError('请选择一级分类、二级分类和适用阶段');
       return;
     }
     setSaving(true);
@@ -85,8 +73,10 @@ export function AdminQuestionDetailPage() {
     setMessage('');
     try {
       const response = await updateAdminQuestionClassification(Number(questionId), {
-        pointId,
-        answerStageId,
+        pointId: 0,
+        answerStageId: 0,
+        stageName,
+        categoryL1, categoryL2, categoryL3,
       });
       if (response.result === 'success') {
         setMessage('试题分类已更新');
@@ -119,8 +109,12 @@ export function AdminQuestionDetailPage() {
     }
   };
 
-  const selectedField = payload?.fieldList.find((item) => item.fieldId === fieldId);
   const question = payload?.question;
+  const content = question?.questionContent;
+  const optionKeys = [...new Set([
+    ...Object.keys(content?.choiceList ?? {}),
+    ...Object.keys(content?.choiceImgList ?? {}),
+  ])].sort();
 
   if (error && !payload) {
     return <div className="error-banner">{error}</div>;
@@ -136,8 +130,9 @@ export function AdminQuestionDetailPage() {
           <h2>试题详情</h2>
           <span>
             <Link className="ghost-button" to="/admin/questions">
-              返回题库
+              返回试题列表
             </Link>
+            <Link className="ghost-button" to={`/admin/questions/${question.id}/edit`} style={{ marginLeft: 12 }}>编辑试题</Link>
             <button className="ghost-button" type="button" style={{ marginLeft: 12 }} onClick={() => void handleDelete()}>
               删除试题
             </button>
@@ -154,70 +149,53 @@ export function AdminQuestionDetailPage() {
           </div>
           <div className="profile-card">
             <span>题型</span>
-            <strong>{question.questionTypeName || question.question_type_id || '-'}</strong>
+            <strong>{question.question_type_id === 1 || question.question_type_id === 2 ? '选择题' : question.question_type_id === 4 ? '填空题' : question.question_type_id === 5 ? '简答题' : question.questionTypeName || '-'}</strong>
           </div>
           <div className="profile-card">
-            <span>题库</span>
-            <strong>{question.fieldName || '-'}</strong>
+            <span>题目总分</span>
+            <strong>{typeof question.points === 'number' ? `${question.points} 分` : '-'}</strong>
           </div>
         </div>
         <div className="panel" style={{ margin: 0 }}>
           <div className="panel-heading">
             <h2>内容</h2>
-            <span>保留后端原始结构</span>
+            <span>查看题干、选项与参考答案</span>
           </div>
-          <pre className="status-note" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
-            {question.content || JSON.stringify(question.questionContent || {}, null, 2)}
-          </pre>
+          {(content?.title || content?.titleImg || optionKeys.length > 0) ? (
+            <div className="status-note" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
+              {content?.title && <p>{content.title}</p>}
+              <DetailImage path={content?.titleImg} label="题干图片" />
+              {optionKeys.map(key => (
+                <p key={key}>
+                  {key}. {content?.choiceList?.[key]}
+                  <DetailImage path={content?.choiceImgList?.[key]} label={`选项 ${key} 图片`} />
+                </p>
+              ))}
+              <p>参考答案：{question.answer || '-'}</p>
+              {question.analysis ? <p>解析：{question.analysis}</p> : null}
+            </div>
+          ) : <pre className="status-note" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{question.content || '-'}</pre>}
+          <p className="status-note">
+            分类：{question.categoryL1 || '-'} / {question.categoryL2 || '-'} / {question.categoryL3 || '-'}；出题人：{question.authorName || '-'}；来源小组：{question.sourceGroup || '-'}
+            {question.scoreRule ? `；评分规则：${question.scoreRule}` : null}
+          </p>
         </div>
       </section>
 
       <section className="panel">
         <div className="panel-heading">
           <h2>分类修改</h2>
-          <span>仅更新知识类与答题人阶段</span>
+          <span>按 Excel 分类标准修改</span>
         </div>
         <form className="filter-grid" onSubmit={handleSubmit}>
-          <label>
-            题库
-            <select value={fieldId} onChange={(event) => void handleFieldChange(Number(event.target.value))}>
-              {payload.fieldList.map((field) => (
-                <option key={field.fieldId} value={field.fieldId}>
-                  {field.fieldName}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            知识类
-            <select value={pointId} onChange={(event) => setPointId(Number(event.target.value))}>
-              {points.map((item) => (
-                <option key={item.pointId} value={item.pointId}>
-                  {item.pointName}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            答题人阶段
-            <select value={answerStageId} onChange={(event) => setAnswerStageId(Number(event.target.value))}>
-              <option value={0}>未设置</option>
-              {payload.answerStageList.map((item) => (
-                <option key={item.stageId} value={item.stageId}>
-                  {item.stageName}
-                </option>
-              ))}
-            </select>
-          </label>
+          <QuestionCatalogFields categoryL1={categoryL1} categoryL2={categoryL2} stageName={stageName}
+            onFieldChange={setCategoryL1}
+            onPointChange={setCategoryL2} onStageChange={setStageName} />
+          <label>三级分类<input value={categoryL3} onChange={(event) => setCategoryL3(event.target.value)} placeholder="一个关键词" /></label>
           <button className="primary-button" type="submit" disabled={saving}>
             {saving ? '保存中...' : '保存分类'}
           </button>
         </form>
-        {selectedField ? (
-          <p className="status-note" style={{ marginTop: 12 }}>
-            当前题库：{selectedField.fieldName}，共 {points.length} 个知识类可选
-          </p>
-        ) : null}
         {message ? <div className="status-note" style={{ marginTop: 12 }}>{message}</div> : null}
       </section>
     </div>
