@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
-import { fetchPracticeByPoint, fetchPracticeByStage, fetchPracticeIncorrect, submitPractice } from '../api';
+import { Navigate, useParams } from 'react-router-dom';
+import { fetchPracticeByPoint, fetchPracticeByStage, submitPractice } from '../api';
 import type { PracticePayload } from '../types';
 import { QuestionCommentPanel } from '../components/QuestionCommentPanel';
+import { selectQuestionOption } from '../questionOptions';
+import { protectedQuestionContent } from '../protectedQuestionContent';
 
 export function PracticePage() {
   const { mode, primaryId, questionTypeId } = useParams();
@@ -13,14 +15,12 @@ export function PracticePage() {
   const itemRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
   useEffect(() => {
-    if (!mode || !primaryId || !questionTypeId) {
+    if (!mode || !primaryId || !questionTypeId || mode === 'incorrect') {
       return;
     }
     let loader: Promise<PracticePayload>;
     if (mode === 'stage') {
       loader = fetchPracticeByStage(primaryId, questionTypeId);
-    } else if (mode === 'incorrect') {
-      loader = fetchPracticeIncorrect(primaryId);
     } else {
       loader = fetchPracticeByPoint(primaryId, questionTypeId);
     }
@@ -61,13 +61,13 @@ export function PracticePage() {
         questionId: question.questionId,
         questionTypeId: question.questionTypeId,
         pointId: question.knowledgePointId,
-        answer: question.answer,
         myAnswer: answer,
         from: 1,
       });
       setSubmitState((current) => ({
         ...current,
-        [question.questionId]: response.isRight ? '回答正确，已写入练习历史。' : '回答错误，已写入练习历史。',
+        [question.questionId]: response.isRight === null ? '已提交，待自评。' :
+          response.isRight ? '回答正确，已写入练习历史。' : '回答错误，已写入练习历史。',
       }));
       setPayload((current) => {
         if (!current) {
@@ -89,6 +89,8 @@ export function PracticePage() {
       setSubmittingId(null);
     }
   };
+
+  if (mode === 'incorrect') return <Navigate to={`/student/question-training?source=wrong&pointId=${primaryId || 0}`} replace />;
 
   if (error) {
     return <div className="error-banner">{error}</div>;
@@ -113,10 +115,12 @@ export function PracticePage() {
         ) : null}
       </section>
       <section className="panel question-panel">
-        <ol className="question-render-list">
+        <ol className="question-render-list" onClick={selectQuestionOption}>
           {payload.items.map((item) => (
             <li key={item.question.questionId}>
               <div
+                className="protected-question-content"
+                {...protectedQuestionContent}
                 ref={(node) => {
                   itemRefs.current[item.question.questionId] = node;
                 }}

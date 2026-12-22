@@ -69,134 +69,34 @@ public class ExcelUtil {
 		return titleList;
 	}
 	
-	public static List<Map<String,String>> ExcelToList(String filePath, int firstDataRowIndex) throws Exception{
-		
-		List<Map<String,String>> mapList = new ArrayList<Map<String,String>>();
-		String filetype = filePath.substring(filePath.lastIndexOf(".") + 1);
-		FileInputStream fi = null;
-		try {
-			fi = new FileInputStream(filePath);
-		} catch (FileNotFoundException e1) {
-			// TODO Auto-generated catch block
-			e1.printStackTrace();
-		}
-		if(fi == null)
-			throw new Exception("文件不存在");
-		//xls文件
-		if("xls".equals(filetype.toLowerCase())){
-			try {
-				HSSFWorkbook wookbook = new HSSFWorkbook(fi);
-				HSSFSheet sheet = wookbook.getSheet("Sheet1");
-				int rows = sheet.getPhysicalNumberOfRows();
-				
-				//获取标题行
-				HSSFRow title = sheet.getRow(0);
-				log.info(title.getLastCellNum());
-					int index = title.getFirstCellNum();
-					int rowcount = title.getLastCellNum();
-					for (int i = firstDataRowIndex; i < rows; i++){
-						
-						HSSFRow row = sheet.getRow(i);
-					if(isBlankRow(row, index, rowcount))
-						continue;
-					if (row != null){
-						Map<String,String> map = new TreeMap<String,String>();
-						int cells = title.getPhysicalNumberOfCells();
-						
-						for (int j = 0; j < cells; j++){
-							String value = "";
-							HSSFCell cell = row.getCell(j);
-							if (cell != null){
-								switch (cell.getCellType()){
-									case FORMULA:
-										break;
-									case NUMERIC:
-										cell.setCellType(CellType.STRING);
-										value += cell.getStringCellValue().trim();
-										break;
-									case STRING:
-										value += cell.getStringCellValue().trim();
-										break;
-									default:
-										value = "";
-										break;
-								}
-							}
-							//String key = title.getCell(j).getStringCellValue().trim();
-							map.put(title.getCell(j).getStringCellValue().trim(), value);
-						}
-						
-						mapList.add(map);
-					}
-				}
-			} catch (FileNotFoundException e) {
-				// TODO Auto-generated catch block
-				e.printStackTrace();
-			} catch (IOException e) {
-				// TODO Auto-generated catch block
-				e.printStackTrace();
-			} catch(Exception e){
-				e.printStackTrace();
-			}
-		}else if("xlsx".equals(filetype.toLowerCase())){
-			//xlsx文件
-			try {
-				XSSFWorkbook wookbook = new XSSFWorkbook(new FileInputStream(filePath));
-				XSSFSheet sheet = wookbook.getSheet("Sheet1");
-				int rows = sheet.getPhysicalNumberOfRows();
-				//获取标题行
-				XSSFRow title = sheet.getRow(0);
-					int index = title.getFirstCellNum();
-					int rowcount = title.getLastCellNum();
-					for (int i = firstDataRowIndex; i < rows; i++){
-						
-						XSSFRow row = sheet.getRow(i);
-					if(isBlankRow(row, index, rowcount))
-						continue;
-					if (row != null){
-						Map<String,String> map = new TreeMap<String,String>();
-						int cells = title.getPhysicalNumberOfCells();
-						
-						for (int j = 0; j < cells; j++){
-							String value = "";
-							XSSFCell cell = row.getCell(j);
-							if (cell != null){
-								switch (cell.getCellType()){
-									case FORMULA:
-										break;
-									case NUMERIC:
-										cell.setCellType(CellType.STRING);
-										value += cell.getStringCellValue().trim();
-										break;
-									case STRING:
-										value += cell.getStringCellValue().trim();
-										break;
-									default:
-										value = "";
-										break;
-								}
-							}
-							map.put(title.getCell(j).getStringCellValue().trim(), value);
-						}
-						
-						mapList.add(map);
-					}
-				}
-			} catch (FileNotFoundException e) {
-				// TODO Auto-generated catch block
-				e.printStackTrace();
-			} catch (IOException e) {
-				// TODO Auto-generated catch block
-				e.printStackTrace();
-			}
-		}
-		if(fi != null)
-			fi.close();
-		
-		return mapList;
-	}
-	
-	public static boolean isBlankRow(HSSFRow row, int index, int rowCount){
+	public static final String ROW_NUMBER = "__excelRow";
+
+    public static List<Map<String,String>> ExcelToList(String filePath, int firstDataRowIndex) throws Exception {
+        List<Map<String,String>> result = new ArrayList<>();
+        try (var input = new FileInputStream(filePath);
+             var workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(input)) {
+            var sheet = workbook.getSheet("Sheet1");
+            if (sheet == null || sheet.getRow(0) == null) throw new IllegalArgumentException("旧版模板缺少 Sheet1 表头");
+            var header = sheet.getRow(0);
+            var formatter = new org.apache.poi.ss.usermodel.DataFormatter();
+            for (var row : sheet) {
+                if (row.getRowNum() < firstDataRowIndex) continue;
+                Map<String,String> cells = new TreeMap<>();
+                for (var column : header) {
+                    var cell = row.getCell(column.getColumnIndex());
+                    String value = cell == null || cell.getCellType() == CellType.FORMULA
+                            ? "" : formatter.formatCellValue(cell).strip();
+                    cells.put(formatter.formatCellValue(column).strip(), value);
+                }
+                if (cells.values().stream().allMatch(String::isBlank)) continue;
+                cells.put(ROW_NUMBER, Integer.toString(row.getRowNum()+1));
+                result.add(cells);
+            }
+        }
+        return result;
+    }
+
+    public static boolean isBlankRow(HSSFRow row, int index, int rowCount){
 		if(row == null)
 			return true;
 		for(int i=index; i < rowCount; i++){

@@ -17,9 +17,9 @@
 		id histId,user_id userId,exam_paper_id
 		examPaperId,content,create_time createTime,answer_sheet
 		answerSheet,duration,point_get pointGet,submit_time submitTime
-		from et_user_exam_history where user_id=#{userId}
-		and
-		exam_paper_id=#{examPaperId}
+		from et_user_exam_history h where h.id=(select max(x.id) from et_user_exam_history x
+			where x.user_id=#{userId} and x.exam_paper_id=#{examPaperId})
+		and not exists(select 1 from et_exam_summary r where r.history_id=h.id and r.grade_status='returned')
 	</select>
 
 	<select id="getUserExamHistoryByHistId" resultType="com.extr.domain.exam.ExamHistory">
@@ -48,10 +48,19 @@
 		et_exam_paper b
 		where a.exam_paper_id=b.id and
 		a.user_id=#{userId} and submit_time is not null
+		and not exists(select 1 from et_exam_summary r where r.history_id=a.id and r.grade_status='returned')
 		union ALL
 		select user_id userId,name paperName,-1
 		examPaperId,create_time createTime,0 pointGet from
 		et_practice_paper
 		where user_id=#{userId}
 	</select>
+    <select id="getDashboardRecentExams" resultType="com.extr.domain.exam.ExamHistory">
+        select h.id histId,h.exam_paper_id examPaperId,p.name paperName,
+               h.point_get pointGet,h.submit_time submitTime
+        from et_user_exam_history h join et_exam_paper p on p.id=h.exam_paper_id
+        where h.user_id=#{userId} and h.submit_time is not null
+          and not exists(select 1 from et_exam_summary r where r.history_id=h.id and r.grade_status='returned')
+        order by h.submit_time desc,h.id desc limit 3
+    </select>
 </mapper>

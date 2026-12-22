@@ -101,6 +101,16 @@
 	<build>
 		<plugins>
 			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-jar-plugin</artifactId>
+				<configuration>
+					<archive><manifestEntries>
+						<!-- Legacy XStream histories contain TreeMap entries on Java 17. -->
+						<Add-Opens>java.base/java.util java.base/java.lang</Add-Opens>
+					</manifestEntries></archive>
+				</configuration>
+			</plugin>
+			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
 			</plugin>
