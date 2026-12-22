@@ -20,6 +20,7 @@ public class WrongQuestionService {
     public static final int LIST_LIMIT = 20;
     public static final int TRAINING_LIMIT = 5;
     private static final int SCAN_LIMIT = 200;
+    private static final int PRACTICE_SCAN_WINDOWS = 5;
     private final Semaphore readers = new Semaphore(8);
     private final QuestionService service;
     private final QuestionMapper mapper;
@@ -69,6 +70,12 @@ public class WrongQuestionService {
 
     public Batch page(UserInfo user, int after, int pointId, int typeId, int requested,
                       boolean wrongOnly, boolean training, List<Integer> selected, String pointName) {
+        return page(user, after, pointId, typeId, requested, wrongOnly, training, selected, pointName, null);
+    }
+
+    public Batch page(UserInfo user, int after, int pointId, int typeId, int requested,
+                      boolean wrongOnly, boolean training, List<Integer> selected, String pointName,
+                      UserQuestionHistory practicedHistory) {
         if (pointName != null && (pointId != 0 || pointName.isBlank() || pointName.length() > 100))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "练习知识点参数无效");
         if (after < 0 || pointId < 0 || typeId < 0 || typeId > 7 || requested < 1)
@@ -82,6 +89,9 @@ public class WrongQuestionService {
                 .filter(p -> pointName == null || pointName.equals(p.getPointName()))
                 .map(KnowledgePoint::getPointId).distinct().toList();
         if (scope.isEmpty()) return new Batch(List.of(), after, false, points, size);
+        if (!wrongOnly && selected == null && practicedHistory != null && practicedHistory.getHistory() != null) {
+            return unpracticedPage(scope, after, typeId, size, points, practicedHistory);
+        }
         List<WrongQuestionItem> rows;
         boolean remaining = false;
         int scannedThrough = after;
@@ -110,6 +120,33 @@ public class WrongQuestionService {
         List<WrongQuestionItem> items = rows.subList(0, Math.min(rows.size(), size));
         int cursor = extra || !wrongOnly ? (items.isEmpty() ? after : items.get(items.size() - 1).questionId()) : scannedThrough;
         return new Batch(new ArrayList<>(items), cursor, extra || remaining, points, size);
+    }
+
+    private Batch unpracticedPage(List<Integer> scope, int after, int typeId, int size,
+                                 List<KnowledgePoint> points, UserQuestionHistory history) {
+        List<WrongQuestionItem> items = new ArrayList<>(size);
+        int cursor = after;
+        for (int window = 0; window < PRACTICE_SCAN_WINDOWS; window++) {
+            var rows = mapper.getPracticeTrainingPage(scope, cursor, typeId, SCAN_LIMIT + 1, null);
+            boolean hasMore = rows.size() > SCAN_LIMIT;
+            for (var question : rows.subList(0, Math.min(rows.size(), SCAN_LIMIT))) {
+                if (!practiced(history, question.questionId())) {
+                    if (items.size() == size) return new Batch(items, cursor, true, points, size);
+                    items.add(question);
+                }
+                cursor = question.questionId();
+            }
+            if (!hasMore) return new Batch(items, cursor, false, points, size);
+        }
+        return new Batch(items, cursor, true, points, size);
+    }
+
+    private boolean practiced(UserQuestionHistory history, int questionId) {
+        for (var bucket : history.getHistory().values()) {
+            var record = bucket == null ? null : bucket.get(questionId);
+            if (record != null && record.recordedAttempts() > 0) return true;
+        }
+        return false;
     }
 
     public List<Integer> parseSelected(String ids) {

@@ -595,9 +595,10 @@ public class AppApiController {
             @RequestParam(defaultValue = "0") int after, @RequestParam(defaultValue = "0") int pointId,
             @RequestParam(defaultValue = "0") int typeId, @RequestParam(defaultValue = "5") int limit,
             @RequestParam(required = false) String ids, @RequestParam(required = false) String pointName,
+            @RequestParam(defaultValue = "false") boolean skipPracticed,
             HttpServletRequest request) {
         try (var guard = wrongQuestionService.acquire(request.getSession())) {
-            return boundedTrainingPayload(source, after, pointId, typeId, limit, ids, request, false, pointName);
+            return boundedTrainingPayload(source, after, pointId, typeId, limit, ids, request, false, pointName, skipPracticed);
         }
     }
 
@@ -610,16 +611,19 @@ public class AppApiController {
 
     private Map<String, Object> boundedTrainingPayload(String source, int after, int pointId, int typeId,
             int limit, String ids, HttpServletRequest request, boolean detail) {
-        return boundedTrainingPayload(source, after, pointId, typeId, limit, ids, request, detail, null);
+        return boundedTrainingPayload(source, after, pointId, typeId, limit, ids, request, detail, null, false);
     }
 
     private Map<String, Object> boundedTrainingPayload(String source, int after, int pointId, int typeId,
-            int limit, String ids, HttpServletRequest request, boolean detail, String pointName) {
+            int limit, String ids, HttpServletRequest request, boolean detail, String pointName, boolean skipPracticed) {
         if (!"wrong".equals(source) && !"practice".equals(source))
             throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST, "训练来源无效");
         List<Integer> selected = wrongQuestionService.parseSelected(ids);
+        boolean filterPracticed = skipPracticed && selected == null && "practice".equals(source);
+        int userId = getCurrentUser().getUserid();
+        UserQuestionHistory previous = filterPracticed ? questionService.getUserQuestionHistoryByUserId(userId) : null;
         var batch = wrongQuestionService.page(getCurrentUser(), after, pointId, typeId, limit,
-                "wrong".equals(source), true, selected, pointName);
+                "wrong".equals(source), true, selected, pointName, previous);
         List<QuestionQueryResult> questions = wrongQuestionService.hydrate(batch.items());
         if (selected != null && questions.isEmpty())
             throw new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND, "题目已不在当前训练范围，请刷新清单");
@@ -634,7 +638,7 @@ public class AppApiController {
         result.put("hasMore", selected == null && batch.hasMore());
         result.put("pageSize", batch.pageSize());
         result.put("items", renderPracticeItems(questions, buildBaseUrl(request)));
-        UserQuestionHistory previous = questionService.getUserQuestionHistoryByUserId(getCurrentUser().getUserid());
+        if (!filterPracticed) previous = questionService.getUserQuestionHistoryByUserId(userId);
         Map<Integer, Object> feedback = new LinkedHashMap<>();
         for (QuestionQueryResult question : questions) {
             QuestionHistory submitted = findTrainingHistory(previous, question.getQuestionId());

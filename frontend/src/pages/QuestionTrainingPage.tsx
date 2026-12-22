@@ -23,14 +23,20 @@ export function QuestionTrainingPage() {
   const roots = useRef<Record<number,HTMLDivElement | null>>({});
   const locked = useRef(false);
   const submitController = useRef<AbortController | null>(null);
+  const repeated = useRef<{ key: string; ids: string; nextCursor: number; hasMore: boolean } | null>(null);
   const selected = (search.get('ids') || '').split(',').filter(Boolean);
   const offset = Number(search.get('offset') || 0);
+  const canSkipPracticed = source === 'practice' && selected.length === 0;
+  const skipPracticed = canSkipPracticed && search.get('skipPracticed') !== 'false';
 
   useEffect(() => {
     const controller = new AbortController(); let active = true;
     const timeout = window.setTimeout(() => controller.abort(), 15000);
     setLoading(true); setSubmitting(null); setPayload(null); setError(''); setMessages({}); setCompleted(false); setBatchError(''); setShowPrevious(false); setFeedback({}); setNextSelected(false);
     const params = new URLSearchParams(key); params.delete('offset'); params.set('limit','5');
+    const repeat = repeated.current?.key === key ? repeated.current : null;
+    if (canSkipPracticed) params.set('skipPracticed', String(skipPracticed && !repeat));
+    if (repeat) params.set('ids', repeat.ids);
     if (selected.length) {
       if (selected.length > 20 || selected.some(id => !/^\d{1,10}$/.test(id)) || !Number.isInteger(offset) || offset < 0 || offset >= selected.length || offset % 5 !== 0) {
         setError('所选题目参数无效，请返回清单重新选择。'); setLoading(false); window.clearTimeout(timeout); return () => controller.abort();
@@ -38,7 +44,9 @@ export function QuestionTrainingPage() {
       params.set('ids', selected.slice(offset,offset+5).join(','));
       setNextSelected(offset+5 < selected.length);
     }
-    fetchQuestionTraining(params, controller.signal).then(result => {if(active){setPayload(result);}})
+    fetchQuestionTraining(params, controller.signal).then(result => {
+      if (active) setPayload(repeat ? { ...result, nextCursor: repeat.nextCursor, hasMore: repeat.hasMore } : result);
+    })
       .catch(reason => {if(active)setError(controller.signal.aborted ? '题目加载超时，请稍后重试。' : reason instanceof Error ? reason.message : '加载失败');})
       .finally(() => {window.clearTimeout(timeout); if(active)setLoading(false);});
     return () => {active=false; controller.abort(); window.clearTimeout(timeout); const previousController=submitController.current; submitController.current=null; previousController?.abort(); locked.current=false;};
@@ -109,14 +117,40 @@ export function QuestionTrainingPage() {
   const backUrl=source==='wrong'?'/student/analysis?'+new URLSearchParams({pointId:search.get('pointId')||'0',typeId:search.get('typeId')||'0',...(search.get('pointName') ? {pointName:search.get('pointName')!} : {})}):'/student/practice';
   function next() {
     if(loading || submitting!==null || !payload || (payload.items.length>0 && !completed))return;
+    repeated.current = null;
     const params=new URLSearchParams(search);
     if(selected.length)params.set('offset',String(offset+5));else params.set('after',String(payload.nextCursor));
     setSearch(params);
   }
+  function changeSkipPracticed(checked: boolean) {
+    repeated.current = null;
+    const params = new URLSearchParams(search);
+    params.set('skipPracticed', String(checked));
+    params.delete('after');
+    setSearch(params);
+  }
+  function practiceThisBatchAgain() {
+    if (skipPracticed && payload?.items.length) {
+      repeated.current = {
+        key,
+        ids: payload.items.map(item => item.question.questionId).join(','),
+        nextCursor: payload.nextCursor,
+        hasMore: payload.hasMore,
+      };
+    }
+    setRetry(value => value + 1);
+  }
   return <div className="question-training-page page-stack">
-    <section className="panel"><div className="panel-heading"><h2>{source==='wrong'?'错题训练':'分类练习'}</h2><Link className="ghost-button" to={backUrl}>返回{source==='wrong'?'错题清单':'练习分类'}</Link></div><p className="training-batch-note">每批最多 5 题，完成后统一提交。提交后仅反馈判定结果，简答题可自评是否需要复习。</p></section>
+    <section className="panel"><div className="panel-heading"><h2>{source==='wrong'?'错题训练':'分类练习'}</h2><Link className="ghost-button" to={backUrl}>返回{source==='wrong'?'错题清单':'练习分类'}</Link></div><p className="training-batch-note">每批最多 5 题，完成后统一提交。提交后仅反馈判定结果，简答题可自评是否需要复习。</p>
+      {canSkipPracticed && <div className="secondary-actions"><label>
+        <input type="checkbox" checked={skipPracticed} disabled={submitting!==null}
+          onChange={event=>changeSkipPracticed(event.target.checked)} /> 跳过已练习题
+      </label></div>}
+    </section>
     {loading?<div className="page-state" role="status">正在加载本批题目...</div>:error?<div className="error-banner" role="alert">{error} <button type="button" className="ghost-button" onClick={()=>setRetry(value=>value+1)}>重试</button></div>:<>
-      {!payload?.items.length?<section className="panel"><h3>当前没有可训练的题目</h3><p>{payload?.hasMore?'部分题目已不可用，可以继续下一批。':'错题可能已经答对或被调整，可返回清单刷新查看。'}</p></section>:
+      {!payload?.items.length?<section className="panel"><h3>{skipPracticed?'没有新的待练习题':'当前没有可训练的题目'}</h3>
+        <p>{payload?.hasMore?'可以加载下一批继续查找。':skipPracticed?'关闭「跳过已练习题」可以复习本分类。':source==='wrong'?'可以返回错题清单查看。':'可以返回练习分类选择其他题目。'}</p>
+      </section>:
         payload.items.map((item,index)=><section className="panel question-panel protected-question-content" key={item.question.questionId} {...protectedQuestionContent}>
           <div className="panel-heading"><h3>本批第 {index+1} 题</h3><span>{item.question.pointName}</span></div>
           <fieldset className="training-answer-fieldset" disabled={completed || submitting!==null} onClick={selectQuestionOption}><div ref={node=>{roots.current[item.question.questionId]=node;}} dangerouslySetInnerHTML={{__html:item.html}} /></fieldset>
@@ -130,7 +164,7 @@ export function QuestionTrainingPage() {
         <div className="action-row">
           {!completed&&!!payload?.items.length&&<button className="primary-button" type="button" disabled={submitting!==null || !payload.batchId} onClick={()=>void submit()}>{submitting===0?'整批提交中...':`提交本批（${payload.items.length}题）`}</button>}
           {!completed&&!!payload?.items.length&&payload.items.every(item=>payload.results?.[item.question.questionId])&&<button type="button" className="ghost-button" disabled={submitting!==null} onClick={()=>{setFeedback(payload.results || {});setCompleted(true);setShowPrevious(true);setBatchError('');setMessages({});}}>查看上次作答</button>}
-          {completed&&<button type="button" className="ghost-button" disabled={submitting!==null} onClick={()=>setRetry(value=>value+1)}>重新练习本批</button>}
+          {completed&&<button type="button" className="ghost-button" disabled={submitting!==null} onClick={practiceThisBatchAgain}>重新练习本批</button>}
           {(payload?.hasMore || nextSelected)?<button className="primary-button" type="button" disabled={submitting!==null || (!!payload?.items.length&&!completed)} onClick={next}>加载下一批</button>:<Link className="ghost-button" to={backUrl}>返回{source==='wrong'?'错题清单':'练习分类'}</Link>}
         </div>
       </section>
