@@ -47,6 +47,8 @@ public interface UserMapper {
 	 * @return
 	 */
 	public User getUserByName(String username);
+	public List<Integer> getUserIdsByEmail(String email);
+	public List<Integer> getUserIdsByTrueName(String truename);
 
 	/**
 	 * 获取用户列表
@@ -99,7 +101,9 @@ public interface UserMapper {
 	 * @param role_id
 	 * @return
 	 */
-	public List<User> getUserListByRoleId(@Param("role_id") int role_id, @Param("page") Page<User> page);
+	public List<User> getUserListByRoleId(@Param("role_id") int role_id, @Param("page") Page<User> page,
+			@Param("search") String search, @Param("department") String department,
+			@Param("unassigned") boolean unassigned);
 
 	/**
 	 * 查询用户的角色列表

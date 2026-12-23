@@ -18,10 +18,20 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        String legacyUploadLocation = "file:" + System.getProperty("user.dir")
-                + java.io.File.separator + "webapps" + java.io.File.separator;
-        registry.addResourceHandler("/files/**")
-                .addResourceLocations(uploadDirectory.toUri().toString())
-                .addResourceLocations(legacyUploadLocation);
+        String servletBase = System.getProperty("catalina.base");
+        Path base = Path.of(servletBase == null || servletBase.isBlank()
+                ? System.getProperty("user.dir") : servletBase);
+        Path legacyQuestionImages = base.toAbsolutePath().normalize().resolve("webapps/files/question");
+
+        // An import workbook in a legacy user's tmp directory is not a public image.
+        registry.addResourceHandler("/files/question/*/*.jpg", "/files/question/*/*.jpeg", "/files/question/*/*.png")
+                .addResourceLocations(asDirectoryUrl(uploadDirectory.resolve("question")),
+                        asDirectoryUrl(legacyQuestionImages));
+        registry.addResourceHandler("/files/**").addResourceLocations(asDirectoryUrl(uploadDirectory));
+    }
+
+    private String asDirectoryUrl(Path directory) {
+        String url = directory.toUri().toString();
+        return url.endsWith("/") ? url : url + "/";
     }
 }

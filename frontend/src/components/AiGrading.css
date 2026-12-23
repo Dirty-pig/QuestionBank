@@ -1,0 +1,21 @@
+.grading-summary, .grading-status { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.grading-summary { margin:16px 0 0; justify-content:space-between; }
+.grading-status, .grade-reason { padding:12px 16px; border-radius:10px; background:#edf6fc; color:#215674; line-height:1.7; }
+.grading-status { font-size:14px; }
+.grading-spinner { width:17px; height:17px; border:2px solid #bcd9ea; border-top-color:#16669c; border-radius:50%; animation:grading-rotate .9s linear infinite; }
+@keyframes grading-rotate { to { transform:rotate(360deg) } }
+@media (prefers-reduced-motion:reduce) { .grading-spinner { animation:none; } }
+.grading-dialog { border:none; border-radius:18px; padding:24px; color:inherit; width:min(92vw,680px); max-height:82vh; box-sizing:border-box; }
+.grading-dialog::backdrop { background:#12273e70; }
+.grading-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:10px; }
+.grading-grid button { background:#f5f9fc; color:#244766; border:1px solid #d8e6ef; border-radius:10px; cursor:pointer; display:grid; gap:6px; padding:12px 6px; }
+.grading-grid button:hover { border-color:currentColor; }
+[id^="score-"] { scroll-margin-top:90px; }
+.question-feedback, .grading-form { display:grid; gap:12px; margin-top:12px; }
+.question-feedback:empty { display:none; }
+.question-feedback > button { justify-self:start; }
+.grade-reason p, .grade-reference, .grading-note { margin:6px 0; line-height:1.75; white-space:pre-wrap; overflow-wrap:anywhere; }
+.grading-form textarea, .grading-form input { display:block; padding:10px; margin:6px 0; width:100%; box-sizing:border-box; border-radius:8px; border:1px solid #c6d6e1; font:inherit; resize:vertical; }
+.grading-form input { max-width:180px; }
+.grading-note img { max-width:100%; max-height:280px; }
+.grading-form .secondary-actions { flex-wrap:wrap; }

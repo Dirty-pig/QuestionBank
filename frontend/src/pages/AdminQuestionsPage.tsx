@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQuestionCatalog } from '../questionCatalog';
 import { fetchAdminQuestions } from '../api';
 import type { QuestionListPayload } from '../types';
 
@@ -8,11 +9,14 @@ const initialFilters = {
   knowledge: 0,
   questionType: 0,
   answerStageId: 0,
+  categoryL1: '',
+  categoryL2: '',
   searchParam: '',
   page: 1,
 };
 
 export function AdminQuestionsPage() {
+  const { catalog, error: catalogError } = useQuestionCatalog();
   const [filters, setFilters] = useState(initialFilters);
   const [payload, setPayload] = useState<QuestionListPayload | null>(null);
   const [error, setError] = useState('');
@@ -25,6 +29,9 @@ export function AdminQuestionsPage() {
       });
   }, [filters]);
 
+  const fields = catalog?.fields.filter(field => field.state) ?? [];
+  const points = catalog?.sharedPoints.filter(point => point.state === 1 && !point.stateConflict) ?? [];
+
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     setFilters((previous) => ({ ...previous, page: 1 }));
@@ -34,9 +41,9 @@ export function AdminQuestionsPage() {
     <div className="page-stack">
       <section className="panel">
         <div className="panel-heading">
-          <h2>题库管理</h2>
+          <h2>试题管理</h2>
           <span>
-            兼容旧系统筛选结构与分页规则
+            按条件筛选并查看试题
             {' '}
             <Link className="ghost-button" to="/admin/questions/new" style={{ marginLeft: 12 }}>
               新增试题
@@ -44,41 +51,12 @@ export function AdminQuestionsPage() {
             <Link className="ghost-button" to="/admin/question-import" style={{ marginLeft: 12 }}>
               导入试题
             </Link>
+            <Link className="ghost-button" to="/admin/question-catalog" style={{ marginLeft: 12 }}>
+              题库目录
+            </Link>
           </span>
         </div>
         <form className="filter-grid" onSubmit={handleSubmit}>
-          <label>
-            题库
-            <select
-              value={filters.fieldId}
-              onChange={(event) =>
-                setFilters((previous) => ({ ...previous, fieldId: Number(event.target.value) }))
-              }
-            >
-              <option value={0}>全部</option>
-              {payload?.fieldList.map((field) => (
-                <option key={field.fieldId} value={field.fieldId}>
-                  {field.fieldName}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            知识类
-            <select
-              value={filters.knowledge}
-              onChange={(event) =>
-                setFilters((previous) => ({ ...previous, knowledge: Number(event.target.value) }))
-              }
-            >
-              <option value={0}>全部</option>
-              {payload?.knowledgeList.map((item) => (
-                <option key={item.pointId} value={item.pointId}>
-                  {item.pointName}
-                </option>
-              ))}
-            </select>
-          </label>
           <label>
             题型
             <select
@@ -88,15 +66,29 @@ export function AdminQuestionsPage() {
               }
             >
               <option value={0}>全部</option>
-              {payload?.questionTypeList.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
+              <option value={1}>选择题</option>
+              <option value={4}>填空题</option>
+              <option value={5}>简答题</option>
+            </select>
+          </label>
+          <label>一级分类
+            <select value={filters.categoryL1} onChange={(event) => setFilters((previous) => ({
+              ...previous, categoryL1: event.target.value, page: 1,
+            }))}>
+              <option value="">全部</option>
+              {fields.map(field => <option key={field.fieldId}>{field.fieldName}</option>)}
+            </select>
+          </label>
+          <label>二级分类
+            <select value={filters.categoryL2} onChange={(event) => setFilters((previous) => ({
+              ...previous, categoryL2: event.target.value, page: 1,
+            }))}>
+              <option value="">全部</option>
+              {points.map(point => <option key={point.pointId}>{point.pointName}</option>)}
             </select>
           </label>
           <label>
-            答题人阶段
+            适用阶段
             <select
               value={filters.answerStageId}
               onChange={(event) =>
@@ -107,7 +99,7 @@ export function AdminQuestionsPage() {
               }
             >
               <option value={0}>全部</option>
-              {payload?.answerStageList.map((item) => (
+              {catalog?.stages.map((item) => (
                 <option key={item.stageId} value={item.stageId}>
                   {item.stageName}
                 </option>
@@ -132,7 +124,7 @@ export function AdminQuestionsPage() {
         </form>
       </section>
 
-      {error ? <div className="error-banner">{error}</div> : null}
+      {error || catalogError ? <div className="error-banner">{error || catalogError}</div> : null}
 
       <section className="panel">
         <div className="panel-heading">
@@ -143,28 +135,31 @@ export function AdminQuestionsPage() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>ID</th>
+                <th>序号</th>
                 <th>标题</th>
                 <th>题型</th>
+                <th>题目总分</th>
                 <th>创建人</th>
-                <th>考点</th>
-                <th>关键点</th>
+                <th>一级分类</th>
+                <th>二级分类</th>
+                <th>三级分类</th>
                 <th>操作</th>
               </tr>
             </thead>
             <tbody>
-              {payload?.items.map((item) => (
+              {payload?.items.map((item, index) => (
                 <tr key={item.id}>
-                  <td>{item.id}</td>
+                  <td>{(payload.page.pageNo - 1) * payload.page.pageSize + index + 1}</td>
                   <td>{item.name || '-'}</td>
-                  <td>{item.question_type_id || '-'}</td>
-                  <td>{item.creator || '-'}</td>
-                  <td>{item.examingPoint || '-'}</td>
-                  <td>{item.keyword || '-'}</td>
+                  <td>{item.question_type_id === 1 || item.question_type_id === 2 ? '选择题' : item.question_type_id === 4 ? '填空题' : item.question_type_id === 5 ? '简答题' : '-'}</td>
+                  <td>{item.points ?? '-'}</td>
+                  <td>{item.creatorName || '未知用户'}</td>
+                  <td>{item.categoryL1 || '-'}</td>
+                  <td>{item.categoryL2 || '-'}</td>
+                  <td>{item.categoryL3 || '-'}</td>
                   <td>
-                    <Link className="ghost-button" to={`/admin/questions/${item.id}`}>
-                      详情/分类
-                    </Link>
+                    <Link className="ghost-button" to={`/admin/questions/${item.id}`}>详情</Link>
+                    <Link className="ghost-button" to={`/admin/questions/${item.id}/edit`}>编辑</Link>
                   </td>
                 </tr>
               ))}

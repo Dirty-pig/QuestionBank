@@ -33,6 +33,8 @@ import com.extr.util.xml.Object2Xml;
 @Service("examService")
 public class ExamServiceImpl implements ExamService {
 
+	@Autowired
+    private ExamAudienceService audience;
 	private static final Logger log = LoggerFactory.getLogger(ExamServiceImpl.class);
 	@Autowired
 	private QuestionMapper questionMapper;
@@ -40,6 +42,48 @@ public class ExamServiceImpl implements ExamService {
 	private ExamPaperMapper examPaperMapper;
 	@Autowired
 	private ExamMapper examMapper;
+
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate db;
+    @Autowired private ExamScoreService scores;
+
+    private ExamPaper editableDraft(int id) {
+        ExamPaper current = examPaperMapper.lockExamPaper(id);
+        if (current == null) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "试卷不存在");
+        if (current.getStatus() != 0
+                || db.queryForObject("select count(*) from et_exam_end where paper_id=?", Integer.class, id) > 0
+                || db.queryForObject("select count(*) from et_user_exam_history where exam_paper_id=?", Integer.class, id) > 0) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "仅草稿允许修改，已发布或已结束考试请复制为新草稿");
+        }
+        return current;
+    }
+
+    private void requirePaper(boolean valid, String message) {
+        if (!valid) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, message);
+    }
+
+    @Override @Transactional
+    public ExamPaper updateDraftProperties(int id, com.extr.controller.domain.ExamPaperUpdate patch) {
+        ExamPaper current = editableDraft(id);
+        requirePaper(patch.name() == null || !patch.name().isBlank() && patch.name().length() <= 40, "试卷名称须为1至40个字符");
+        requirePaper(patch.duration() == null || patch.duration() > 0 && patch.duration() <= 240, "答题时长须为1至240分钟");
+        requirePaper(patch.paper_type() == null || List.of("1", "2", "3").contains(patch.paper_type()), "试卷类别无效");
+        requirePaper(patch.summary() == null || patch.summary().length() <= 255, "说明不能超过255个字符");
+        float total = patch.total_point() == null ? current.getTotal_point() : patch.total_point();
+        int pass = patch.pass_point() == null ? current.getPass_point() : patch.pass_point();
+        if (patch.aiGrading() != null) scores.setAiGrading(id, patch.aiGrading());
+        if (patch.scaledScore() != null) scores.setMode(current, patch.scaledScore());
+        var policy = scores.policy(id);
+        boolean scaled = policy != null && policy.enabled();
+        requirePaper(Float.isFinite(total) && total > 0 && pass >= 0 && (scaled || pass <= total),
+                "总分须为正数，原始计分时及格分须在0至总分之间");
+        if (scaled && current.getContent() != null && !current.getContent().isBlank()) {
+            requirePaper(Float.compare(total, current.getTotal_point()) == 0, "百分制的卷面满分随题目变化，请在试卷内容中调整");
+        }
+        requirePaper(examPaperMapper.updateDraftProperties(id, patch) == 1, "试卷属性保存失败");
+        ExamPaper result = examPaperMapper.getExamPaperById(id);
+        scores.decorate(result);
+        return result;
+    }
 
 	@Override
 	public List<QuestionQueryResult> getQuestionDescribeListByIdList(
@@ -89,6 +133,7 @@ public class ExamServiceImpl implements ExamService {
 			}
 			examPaper.setContent(Object2Xml.toXml(questionList));
 			examPaperMapper.insertExamPaper(examPaper);
+            captureScorePolicy(examPaper);
 		} catch (Exception e) {
 			e.printStackTrace();
 			throw new RuntimeException(e.getMessage());
@@ -104,9 +149,14 @@ public class ExamServiceImpl implements ExamService {
 	}
 
 	@Override
+	@Transactional
 	public void updateExamPaper(ExamPaper examPaper) {
-		// TODO Auto-generated method stub
-		examPaperMapper.updateExamPaper(examPaper);
+        ExamPaper current = editableDraft(examPaper.getId());
+        var policy = scores.policy(current.getId());
+        requirePaper(examPaper.getContent() != null && Float.isFinite(examPaper.getTotal_point())
+                && examPaper.getTotal_point() > 0 && (policy != null && policy.enabled() || current.getPass_point() <= examPaper.getTotal_point()),
+                "题目总分须为正数且不能低于及格分，请先调整草稿及格分");
+        requirePaper(examPaperMapper.updateExamPaper(examPaper) == 1, "试卷内容保存失败");
 	}
 
 	@Override
@@ -116,15 +166,29 @@ public class ExamServiceImpl implements ExamService {
 	}
 
 	@Override
+    @Transactional
 	public void insertExamPaper(ExamPaper examPaper) {
 		// TODO Auto-generated method stub
 		examPaperMapper.insertExamPaper(examPaper);
+        captureScorePolicy(examPaper);
 	}
+
+    private void captureScorePolicy(ExamPaper paper) {
+        requirePaper(Float.isFinite(paper.getTotal_point()), "卷面满分无效");
+        if (paper.isAiGrading()) scores.setAiGrading(paper.getId(), true);
+        scores.create(paper.getId(), ExamScoreService.decimal(paper.getTotal_point()), paper.getPass_point(), paper.isScaledScore());
+    }
 
 	@Override
 	public List<ExamPaper> getExamPaperList4Exam(int paperType) {
 		// TODO Auto-generated method stub
-		return examPaperMapper.getExamPaperList4Exam(paperType);
+		var papers = examPaperMapper.getExamPaperList4Exam(paperType);
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if(auth!=null && auth.getPrincipal() instanceof com.extr.security.UserInfo user) {
+            var excluded=audience.restrictedToOthers(user.getUserid());
+            return papers.stream().filter(paper -> !excluded.contains(paper.getId())).toList();
+        }
+        return papers;
 	}
 
 	@Override

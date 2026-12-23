@@ -1,0 +1,57 @@
+package com.extr.service;
+
+import java.util.Map;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import jakarta.annotation.PreDestroy;
+import org.springframework.context.annotation.Profile;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+@Component
+@Profile("!test")
+public class AiGradingJob {
+    private final GradingWorkflow workflow;
+    private final AiGrader grader;
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final AtomicBoolean busy=new AtomicBoolean();
+
+    public AiGradingJob(GradingWorkflow workflow,AiGrader grader) {
+        this.workflow=workflow;
+        this.grader=grader;
+    }
+
+    @Scheduled(fixedDelay=2000,initialDelay=5000)
+    public void dispatch() {
+        if (!busy.compareAndSet(false,true)) return;
+        worker.execute(()->{
+            try { runOne(); }
+            catch (RuntimeException ex) { warn(ex); }
+            finally { busy.set(false); }
+        });
+    }
+
+    private void runOne() {
+        var job=workflow.claim();
+        if (job==null) return;
+        var sheet=workflow.load(job.kind(),job.id(),null);
+        try {
+            var grades=grader.grade(sheet.questions(),sheet.answers());
+            workflow.finish(job,sheet,grades);
+        } catch (InterruptedException interrupted) {
+            workflow.retry(job);
+            Thread.currentThread().interrupt();
+        } catch (Exception ex) {
+            warn(ex);
+            if (job.tries()<2 && grader.configured()) workflow.retry(job);
+            else workflow.finish(job,sheet,Map.of());
+        }
+    }
+
+    private void warn(Exception ex) {
+        org.slf4j.LoggerFactory.getLogger(getClass()).warn("Grading job failed: {}",ex.getClass().getSimpleName());
+    }
+
+    @PreDestroy
+    void stop() { worker.shutdownNow(); }
+}
