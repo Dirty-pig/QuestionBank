@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS et_grade_appeal (
     attempt_id INT NOT NULL,
     question_id INT NOT NULL,
     user_id INT NOT NULL,
-    manual TINYINT NOT NULL DEFAULT 0,
+    manual_review TINYINT NOT NULL DEFAULT 0,
     original_score DECIMAL(16,4),
     note VARCHAR(500) NOT NULL,
     created_at BIGINT NOT NULL,
@@ -35,6 +35,6 @@ CREATE TABLE IF NOT EXISTS et_grade_appeal (
     reviewer INT,
     new_score DECIMAL(16,4),
     reply VARCHAR(500),
-    UNIQUE(kind,attempt_id,question_id,manual),
+    UNIQUE(kind,attempt_id,question_id,manual_review),
     INDEX ix_grade_inbox(reviewed_at,id)
 );

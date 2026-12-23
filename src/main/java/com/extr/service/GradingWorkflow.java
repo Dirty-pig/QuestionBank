@@ -147,7 +147,7 @@ public class GradingWorkflow {
 
     private void insertTicket(String kind,int id,int user,int qid,boolean manual,BigDecimal original,String note) {
         db.update("""
-                insert into et_grade_appeal(kind,attempt_id,question_id,user_id,manual,original_score,note,created_at)
+                insert into et_grade_appeal(kind,attempt_id,question_id,user_id,manual_review,original_score,note,created_at)
                 values(?,?,?,?,?,?,?,?)
                 """,kind,id,qid,user,manual?1:0,original,note,System.currentTimeMillis());
     }
@@ -176,7 +176,7 @@ public class GradingWorkflow {
     private List<Ticket> query(String suffix,Object... params) {
         return db.query(INBOX+suffix,(r,i)->new Ticket(r.getInt("id"),r.getString("kind"),r.getInt("attempt_id"),
                 r.getInt("question_id"),r.getInt("user_id"),r.getString("member_name"),r.getString("paper_name"),
-                r.getString("note"),r.getBigDecimal("original_score"),r.getBoolean("manual"),r.getLong("created_at"),
+                r.getString("note"),r.getBigDecimal("original_score"),r.getBoolean("manual_review"),r.getLong("created_at"),
                 r.getObject("reviewed_at",Long.class),r.getBigDecimal("new_score"),r.getString("reply")),params);
     }
 

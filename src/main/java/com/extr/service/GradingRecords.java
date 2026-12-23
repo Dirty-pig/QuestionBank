@@ -41,8 +41,8 @@ public class GradingRecords {
         },kind,id);
         Map<Integer,Appeal> appeals = new HashMap<>();
         db.query("""
-                select question_id,id,original_score,note,new_score,reply,manual from et_grade_appeal
-                where kind=? and attempt_id=? order by manual desc
+                select question_id,id,original_score,note,new_score,reply,manual_review from et_grade_appeal
+                where kind=? and attempt_id=? order by manual_review desc
                 """,rs -> {
             appeals.put(rs.getInt(1),new Appeal(rs.getInt(2),rs.getBigDecimal(3),rs.getString(4),
                     rs.getBigDecimal(5),rs.getString(6),rs.getBoolean(7)));
