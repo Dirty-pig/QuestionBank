@@ -40,7 +40,9 @@ export function useExamFullscreen() {
   const enter = async () => {
     if (requesting.current) return;
     if (typeof document.documentElement.requestFullscreen !== 'function' || document.fullscreenEnabled === false) {
-      setError('当前浏览器无法开启网页全屏，请使用支持全屏的桌面浏览器。');
+      setError(window.self !== window.top
+        ? '当前嵌入页面未获全屏权限，请在外层 iframe 和 WebView 中允许全屏后重试。'
+        : '当前浏览器无法开启网页全屏，请使用支持全屏的桌面浏览器。');
       return;
     }
     requesting.current = true;

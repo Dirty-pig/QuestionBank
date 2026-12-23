@@ -1,5 +1,3 @@
-import './ExamScoreToggle.css';
-
 export function ExamScoreToggle({ checked, onChange, passText }: {
   checked: boolean; onChange: (checked: boolean) => void; passText?: string;
 }) {

@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.extr.persistence.PaperAssemblyMapper">
+  <sql id="eligible">
+    q.question_type_id in (1,2,4,5) and q.points &gt; 0
+    and q.content is not null and trim(q.content) != ''
+    and q.answer is not null and trim(q.answer) != ''
+  </sql>
+  <sql id="enabledSharedNames">
+    select point_name from et_knowledge_point
+    group by point_name
+    having min(state)=1 and max(state)=1 and count(state)=count(*)
+  </sql>
+  <sql id="inScopes">
+    (
+    <foreach collection="scopes" item="scope" separator=" or ">
+      (f.field_name=#{scope.field}
+      <if test="scope.points != null and scope.points.size() > 0">
+        and p.point_name in
+        <foreach collection="scope.points" item="point" open="(" close=")" separator=",">#{point}</foreach>
+      </if>)
+    </foreach>
+    )
+  </sql>
+  <select id="stages" resultType="com.extr.controller.domain.PaperAssembly$Stage" timeout="5">
+    select stage_id id, stage_name name from et_answer_stage where state=1 order by stage_id
+  </select>
+  <select id="stageMemberships" resultType="com.extr.controller.domain.PaperAssembly$Membership" timeout="5">
+    select distinct r.question_id questionId, cast(s.stage_id as char(12)) bucket
+    from et_question_2_answer_stage r join et_answer_stage s on s.stage_id=r.stage_id and s.state=1
+    where r.question_id in <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+      and s.stage_id in <foreach collection="keys" item="key" open="(" close=")" separator=",">#{key}</foreach>
+  </select>
+  <select id="bankMemberships" resultType="com.extr.controller.domain.PaperAssembly$Membership" timeout="5">
+    select distinct r.question_id questionId,f.field_name bucket
+    from et_question_2_point r join et_knowledge_point p on p.point_id=r.point_id
+      join et_field f on f.field_id=p.field_id and f.state=1
+    where p.state=1 and r.question_id in
+      <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+      and not exists(select 1 from et_knowledge_point unavailable
+                     where unavailable.point_name=p.point_name and coalesce(unavailable.state,0) != 1)
+      and <include refid="inScopes"/>
+  </select>
+  <select id="categories" resultType="com.extr.controller.domain.PaperAssembly$CategoryRow" timeout="5">
+    select f.field_name field, '' point, count(distinct q.id) amount
+    from et_field f
+    left join et_knowledge_point p on p.field_id=f.field_id and p.state=1
+      and not exists(select 1 from et_knowledge_point unavailable
+                     where unavailable.point_name=p.point_name and coalesce(unavailable.state,0) != 1)
+    left join et_question_2_point r on r.point_id=p.point_id
+    left join et_question q on q.id=r.question_id and <include refid="eligible"/>
+    where f.state=1
+    group by f.field_name
+    union all
+    select f.field_name field, shared.point_name point, count(distinct q.id) amount
+    from et_field f cross join (<include refid="enabledSharedNames"/>) shared
+    left join et_knowledge_point p on p.field_id=f.field_id and p.point_name=shared.point_name and p.state=1
+    left join et_question_2_point r on r.point_id=p.point_id
+    left join et_question q on q.id=r.question_id and <include refid="eligible"/>
+    where f.state=1
+    group by f.field_name,shared.point_name
+  </select>
+  <select id="candidates" resultType="com.extr.controller.domain.QuestionQueryResult" timeout="5">
+    select q.id questionId,q.content,q.answer,q.analysis,q.question_type_id questionTypeId,
+      q.points questionPoint,q.reference referenceName,q.examing_point examingPoint,
+      p.point_id knowledgePointId,p.point_name pointName,f.field_name fieldName
+    from et_question q join (
+      select r.question_id,min(p.point_id) point_id
+      from et_question_2_point r join et_knowledge_point p on p.point_id=r.point_id
+      join et_field f on f.field_id=p.field_id
+      where f.state=1 and p.state=1
+      and not exists(select 1 from et_knowledge_point unavailable
+                     where unavailable.point_name=p.point_name and coalesce(unavailable.state,0) != 1)
+      and <include refid="inScopes"/>
+      group by r.question_id
+    ) selected on selected.question_id=q.id
+    join et_knowledge_point p on p.point_id=selected.point_id
+    join et_field f on f.field_id=p.field_id
+    where <include refid="eligible"/>
+    order by q.id limit 2001
+  </select>
+  <sql id="selfAssessmentJoins">
+    from et_question q
+    join et_question_2_point r on r.question_id=q.id
+    join et_knowledge_point p on p.point_id=r.point_id and p.state=1
+    join et_field f on f.field_id=p.field_id and f.state=1
+    join et_question_2_answer_stage a on a.question_id=q.id
+    join et_answer_stage s on s.stage_id=a.stage_id and s.state=1
+  </sql>
+  <sql id="selfAssessmentEligible">
+    <include refid="eligible"/> <if test="!ai">and q.question_type_id in (1,2,4)</if>
+    and not exists(select 1 from et_knowledge_point unavailable
+                   where unavailable.point_name=p.point_name and coalesce(unavailable.state,0) != 1)
+  </sql>
+  <sql id="selfAssessmentFields">
+    f.field_id in <foreach collection="fieldIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+  </sql>
+  <sql id="selfAssessmentScope">
+    <include refid="selfAssessmentEligible"/> and <include refid="selfAssessmentFields"/>
+    and s.stage_id in <foreach collection="stageIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+  </sql>
+  <select id="selfAssessmentMemberships" resultType="com.extr.controller.domain.SelfAssessment$BankMembership" timeout="5">
+    select distinct s.stage_id stageId, f.field_id fieldId, q.id questionId
+    <include refid="selfAssessmentJoins"/>
+    where <include refid="selfAssessmentEligible"/> and <include refid="selfAssessmentFields"/>
+  </select>
+  <select id="selfAssessmentPoolSize" resultType="int" timeout="5">
+    select count(distinct q.id)
+    <include refid="selfAssessmentJoins"/>
+    where <include refid="selfAssessmentScope"/>
+  </select>
+  <select id="selfAssessmentPool" resultType="int" timeout="5">
+    select distinct q.id
+    <include refid="selfAssessmentJoins"/>
+    where <include refid="selfAssessmentScope"/>
+    order by q.id
+  </select>
+  <select id="selfAssessmentQuestions" resultType="com.extr.controller.domain.QuestionQueryResult" timeout="5">
+    select q.id questionId,q.content,q.answer,q.analysis,q.question_type_id questionTypeId,q.points questionPoint,
+      p.point_id knowledgePointId,p.point_name pointName,f.field_name fieldName
+    from et_question q join (
+      select q.id question_id,min(p.point_id) point_id
+      <include refid="selfAssessmentJoins"/>
+      where <include refid="selfAssessmentScope"/>
+        and q.id in <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+      group by q.id
+    ) selected on selected.question_id=q.id
+    join et_knowledge_point p on p.point_id=selected.point_id
+    join et_field f on f.field_id=p.field_id
+  </select>
+</mapper>
