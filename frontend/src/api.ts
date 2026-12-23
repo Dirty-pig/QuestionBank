@@ -609,6 +609,57 @@ export function fetchPracticeCategories(signal: AbortSignal) {
   return request<QuestionImproveResult[]>('/api/app/student/practice-categories', { signal });
 }
 
+export function fetchSelfAssessments(signal?: AbortSignal) {
+  return request<import('./selfAssessment').SelfAssessmentOverview>('/api/app/student/self-assessments', { signal });
+}
+
+function assessmentMutation<T>(path: string, method: 'POST' | 'PUT', body?: unknown) {
+  return request<T>(path, { method, headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body) });
+}
+
+export function fetchSelfAssessmentPool(stageId: number, fieldIds: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ fieldIds });
+  return request<{ questionCount: number }>(
+    `/api/app/student/self-assessments/stages/${stageId}/pool?${params}`, { signal });
+}
+
+export function startSelfAssessment(stageId: number, fieldIds: number[]) {
+  return assessmentMutation<import('./selfAssessment').SelfAssessmentAttempt>(
+    '/api/app/student/self-assessments/attempts', 'POST', { stageId, fieldIds });
+}
+
+export function fetchSelfAssessment(id: number, signal?: AbortSignal) {
+  return request<import('./selfAssessment').SelfAssessmentSheet>(`/api/app/student/self-assessments/attempts/${id}`, { signal });
+}
+
+export function saveSelfAssessment(id: number, revision: number, answers: Record<number, string>, submit: boolean) {
+  return assessmentMutation<import('./selfAssessment').SelfAssessmentSheet>(
+    `/api/app/student/self-assessments/attempts/${id}/${submit ? 'submit' : 'draft'}`,
+    submit ? 'POST' : 'PUT', { revision, answers });
+}
+
+export function applyForFormalAssessment(stageId: number) {
+  return assessmentMutation<import('./selfAssessment').SelfAssessmentApplication>(
+    `/api/app/student/self-assessments/stages/${stageId}/application`, 'POST');
+}
+
+export function fetchSelfAssessmentApplications(status: string, page: number, signal?: AbortSignal) {
+  const query = new URLSearchParams({ status, page: String(page) });
+  return request<import('./selfAssessment').SelfAssessmentApplicationPage>(
+    `/api/app/admin/self-assessments/applications?${query}`, { signal });
+}
+
+export function fetchSelfAssessmentPapers(stageId: number, signal?: AbortSignal) {
+  return request<import('./selfAssessment').SelfAssessmentFormalPaper[]>(
+    `/api/app/admin/self-assessments/formal-papers?stageId=${stageId}`, { signal });
+}
+
+export function reviewSelfAssessmentApplication(id: number, decision: 'approved' | 'rejected', paperId?: number, note?: string) {
+  return assessmentMutation<import('./selfAssessment').SelfAssessmentApplication>(
+    `/api/app/admin/self-assessments/applications/${id}`, 'PUT', { decision, paperId, note });
+}
+
 export function fetchQuestionTraining(params: URLSearchParams, signal: AbortSignal) {
   return request<import('./types').QuestionTrainingPayload>(`/api/app/student/question-training?${params}`, {signal});
 }

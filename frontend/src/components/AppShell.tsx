@@ -65,6 +65,7 @@ export function AppShell({ children, user, onLogout }: AppShellProps) {
         { to: '/student/user-center', label: '成员中心' },
         { to: '/student/practice', label: '强化练习', matchPaths: location.pathname === '/student/question-training' && new URLSearchParams(location.search).get('source') === 'practice' ? ['/student/practice', '/student/question-training'] : ['/student/practice'] },
         { to: '/student/exam-papers', label: '参加考试', matchPaths: ['/student/exam-papers', '/student/exam'] },
+        { to: '/student/self-assessment', label: '阶段自考' },
         { to: '/student/analysis', label: '错题清单', matchPaths: new URLSearchParams(location.search).get('source') === 'practice' ? ['/student/analysis'] : ['/student/analysis', '/student/question-training'] },
         { to: '/student/exam-history', label: '考试历史', matchPaths: ['/student/exam-history', '/student/exam-report'] },
       ],
@@ -94,6 +95,7 @@ export function AppShell({ children, user, onLogout }: AppShellProps) {
       items: [
         { to: '/admin/exam-papers', label: '试卷列表' },
         { to: '/admin/exam-papers/new', label: '添加试卷' },
+        { to: '/admin/self-assessment-applications', label: '考核申请' },
       ],
     },
     {

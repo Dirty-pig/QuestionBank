@@ -30,6 +30,8 @@ import { AppShell } from './components/AppShell';
 import { isAdmin, isSuperAdmin } from './permissions';
 import { StudentExamPapersPage } from './pages/StudentExamPapersPage';
 import { PracticeIndexPage } from './pages/PracticeIndexPage';
+import { SelfAssessmentPage } from './pages/SelfAssessmentPage';
+import { SelfAssessmentApplicationsPage } from './pages/SelfAssessmentApplicationsPage';
 import { ExamNavigationProvider } from './examNavigation';
 import type { ExamNavigationController } from './examNavigation';
 
@@ -149,6 +151,8 @@ function AppRoutes() {
       <Route path="/student/usercenter" element={<RedirectToUserCenter />} />
       <Route path="/student/exam-papers" element={<RequireAuth><StudentExamPapersPage /></RequireAuth>} />
       <Route path="/student/practice" element={<RequireAuth><PracticeIndexPage /></RequireAuth>} />
+      <Route path="/student/self-assessment" element={<RequireAuth><SelfAssessmentPage /></RequireAuth>} />
+      <Route path="/student/self-assessment/:attemptId" element={<RequireAuth><SelfAssessmentPage /></RequireAuth>} />
       <Route
         path="/student/setting"
         element={
@@ -344,6 +348,7 @@ function AppRoutes() {
       <Route path="/admin/sys-admin-list" element={<RequireAuth><RequireSuperAdmin><><SystemConfigPage /></></RequireSuperAdmin></RequireAuth>} />
       <Route path="/admin/add-admin" element={<RequireAuth><RequireSuperAdmin><><SystemConfigPage /></></RequireSuperAdmin></RequireAuth>} />
       <Route path="/admin/question-catalog" element={<RequireAuth><RequireAdmin><AdminQuestionCatalogPage /></RequireAdmin></RequireAuth>} />
+      <Route path="/admin/self-assessment-applications" element={<RequireAuth><RequireAdmin><SelfAssessmentApplicationsPage /></RequireAdmin></RequireAuth>} />
       <Route path="/admin/fields" element={<Navigate to="/admin/question-catalog" replace />} />
       <Route path="/admin/points/:fieldId" element={<Navigate to="/admin/question-catalog?tab=points" replace />} />
       <Route path="/admin/answer-stages" element={<Navigate to="/admin/question-catalog?tab=stages" replace />} />

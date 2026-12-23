@@ -22,6 +22,10 @@ DROP TABLE IF EXISTS et_exam_entry_token;
 DROP TABLE IF EXISTS et_exam_entry_count;
 DROP TABLE IF EXISTS et_user_exam_history;
 DROP TABLE IF EXISTS et_practice_paper;
+DROP TABLE IF EXISTS et_self_assessment_item;
+DROP TABLE IF EXISTS et_self_assessment_attempt;
+DROP TABLE IF EXISTS et_self_assessment_application;
+DROP TABLE IF EXISTS et_self_assessment_exam_stage;
 DROP TABLE IF EXISTS et_user_question_history_t;
 DROP TABLE IF EXISTS et_comment;
 DROP TABLE IF EXISTS et_exam_paper;
@@ -298,3 +302,48 @@ INSERT INTO et_department_guard(id) VALUES(1);
 
 CREATE TABLE et_exam_entry_count(history_id INT PRIMARY KEY,entry_count BIGINT NOT NULL DEFAULT 0);
 CREATE TABLE et_exam_entry_token(history_id INT NOT NULL,entry_token VARCHAR(36) NOT NULL,PRIMARY KEY(history_id,entry_token));
+
+CREATE TABLE IF NOT EXISTS et_self_assessment_attempt (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  stage_id INT NOT NULL,
+  field_id INT NOT NULL,
+  bank_name VARCHAR(128) NOT NULL,
+  bank_selection CLOB,
+  paper_xml CLOB NOT NULL,
+  answers_json CLOB NOT NULL,
+  total_points DECIMAL(16,4) NOT NULL,
+  earned_points DECIMAL(16,4),
+  passed TINYINT NOT NULL DEFAULT 0,
+  revision INT NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL,
+  submitted_at BIGINT,
+  INDEX ix_self_attempt_user_stage (user_id, stage_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS et_self_assessment_item (
+  attempt_id INT NOT NULL,
+  question_id INT NOT NULL,
+  source VARCHAR(12) NOT NULL,
+  outcome VARCHAR(12),
+  PRIMARY KEY (attempt_id, question_id)
+);
+
+CREATE TABLE IF NOT EXISTS et_self_assessment_application (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  stage_id INT NOT NULL,
+  status VARCHAR(12) NOT NULL,
+  paper_id INT,
+  requested_at BIGINT NOT NULL,
+  reviewed_at BIGINT,
+  reviewed_by INT,
+  review_note VARCHAR(200),
+  UNIQUE (user_id, stage_id),
+  INDEX ix_self_application_status (status, id)
+);
+
+CREATE TABLE IF NOT EXISTS et_self_assessment_exam_stage (
+  paper_id INT PRIMARY KEY,
+  stage_id INT NOT NULL
+);
