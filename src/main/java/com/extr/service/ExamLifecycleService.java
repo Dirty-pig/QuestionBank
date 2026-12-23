@@ -32,9 +32,38 @@ public class ExamLifecycleService {
   args.add(size);args.add((page-1)*size);
   String badge="case when p.status=0 then 'draft' when e.paper_id is not null or p.status=2 then 'manual_end' when c.closes_at<="+now+" then 'expired' when c.opens_at>"+now+" then 'scheduled' when c.closes_at is null then 'unbounded' else 'running' end";
   String order=bucket.equals("ended")?"coalesce(e.ended_at,c.closes_at,0) desc,p.id desc":"p.id desc";
-  var items=db.queryForList("select p.id,p.name,p.duration,p.total_point,p.pass_point,p.paper_type,cast(p.status as signed) status,coalesce(nullif(u.truename,''),u.username,'未知用户') creator_name,c.opens_at,c.closes_at,e.ended_at,e.reason,"+badge+" badge,(select count(*) from et_exam_summary s where s.paper_id=p.id and s.grade_status='pending') pending_count"+from.replace(" where 1=1"," left join et_user u on u.id=p.creator where 1=1")+" order by "+order+" limit ? offset ?",args.toArray());
+  var items=db.queryForList("select p.id,p.name,p.duration,p.total_point,p.pass_point,p.paper_type,cast(p.status as signed) status,coalesce(nullif(u.truename,''),u.username,'未知用户') creator_name,c.opens_at,c.closes_at,e.ended_at,e.reason,"+badge+" badge,"
+          +"(select count(*) from et_ai_paper ai where ai.paper_id=p.id) ai_enabled,"
+          +"(select count(*) from et_exam_summary s join et_ai_job j on j.kind='exam' and j.attempt_id=s.history_id "
+          +"where s.paper_id=p.id and j.state in ('queued','running')) ai_active,"
+          +"(select count(*) from et_exam_summary s where s.paper_id=p.id and s.grade_status='pending') pending_count"+from.replace(" where 1=1"," left join et_user u on u.id=p.creator where 1=1")+" order by "+order+" limit ? offset ?",args.toArray());
   return Map.of("items",items,"counts",counts,"bucket",bucket,"page",Map.of("pageNo",page,"pageSize",size,"totalRecord",total,"totalPage",last),"serverNow",now);
  }
+ @Transactional
+ public Map<String,Object> startAiGrading(int paper, int actor) {
+  // Share the paper lock with submissions, draft saves, returns and final marks.
+  var status=db.queryForList("select cast(status as signed) from et_exam_paper where id=? for update",
+          Integer.class,paper);
+  check(!status.isEmpty(),"试卷不存在");
+  check(status.get(0)==1 || status.get(0)==2,"请先发布试卷");
+  boolean enabled=scores.aiGrading(paper);
+  if(!enabled) scores.setAiGrading(paper,true);
+  int queued=db.update("""
+          insert into et_ai_job(kind,attempt_id,state,updated_at)
+          select 'exam',s.history_id,'queued',?
+          from et_exam_summary s
+          join et_user_exam_history h on h.id=s.history_id and h.exam_paper_id=s.paper_id
+          left join et_ai_job j on j.kind='exam' and j.attempt_id=s.history_id
+          where s.paper_id=? and s.grade_status='pending' and s.submitted_at is not null
+            and h.submit_time is not null and j.attempt_id is null
+            and not exists (select 1 from et_exam_mark_draft d where d.history_id=s.history_id)
+            and not exists (select 1 from et_exam_mark m where m.history_id=s.history_id)
+            and not exists (select 1 from et_grade_appeal a where a.kind='exam' and a.attempt_id=s.history_id)
+          """,System.currentTimeMillis(),paper);
+  if(!enabled || queued>0) ops.audit(paper,actor,"START_AI_GRADE","queued="+queued);
+  return Map.of("result","success","queued",queued);
+ }
+
  @Transactional public Object end(int paper,String reason,int actor){
   var rows=db.queryForList("select id,cast(status as signed) status from et_exam_paper where id=? for update",paper);check(!rows.isEmpty(),"试卷不存在");check(((Number)rows.get(0).get("status")).intValue()!=0,"草稿不能结束，请先发布");
   check(reason!=null&&reason.trim().length()<=500,"结束原因过长");

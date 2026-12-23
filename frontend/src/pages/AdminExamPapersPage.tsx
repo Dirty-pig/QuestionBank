@@ -3,7 +3,7 @@ import {Link,useNavigate,useSearchParams} from 'react-router-dom';
 import {ExamAudienceDialog} from '../components/ExamAudienceDialog';
 import {deleteAdminExamPaper} from '../api';
 type Bucket='active'|'ended'|'draft'|'review';
-type Paper={id:number;name:string;duration:number;total_point:number;pass_point:number;paper_type:string;creator_name:string;badge:string;opens_at:number|null;closes_at:number|null;ended_at:number|null;pending_count:number};
+type Paper={id:number;name:string;duration:number;total_point:number;pass_point:number;paper_type:string;creator_name:string;badge:string;opens_at:number|null;closes_at:number|null;ended_at:number|null;pending_count:number;ai_enabled:number;ai_active:number};
 type Payload={items:Paper[];counts:Record<Bucket,number>;page:{pageNo:number;totalPage:number;totalRecord:number;pageSize:number}};
 const buckets:Array<{id:Bucket;label:string;hint:string}>= [{id:'active',label:'正在进行',hint:'已发布及待开始的考试'},{id:'ended',label:'已经结束',hint:'历史成绩与待批阅答卷'},{id:'review',label:'待阅卷',hint:'集中查看有待批阅答卷的试卷'},{id:'draft',label:'草稿试卷',hint:'编辑后确认名单并发布'}];
 const badges:Record<string,string>={draft:'草稿',manual_end:'手动结束',expired:'已截止',scheduled:'待开始',unbounded:'未设置截止时间',running:'进行中'};
@@ -18,6 +18,20 @@ export function AdminExamPapersPage(){
  useEffect(()=>setText(query),[query]);
  useEffect(()=>{const controller=new AbortController();setLoading(true);setError('');call(`?${new URLSearchParams({bucket,type,search:query,page:String(page)})}`,{signal:controller.signal}).then(value=>{if(!controller.signal.aborted)setPayload(value);}).catch(reason=>{if(!controller.signal.aborted)setError(reason.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();},[bucket,type,query,page,tick]);
  useEffect(()=>{const timer=window.setInterval(()=>{if(document.visibilityState==='visible'&&!audience&&!busy)setTick(v=>v+1);},30000);return()=>clearInterval(timer);},[audience,busy]);
+ async function startAi(paper: Paper, ended: boolean) {
+   const scope = ended ? '仅处理已交卷的待批阅答卷，不会重新开放考试。' : '已有待批阅答卷及后续交卷将由 AI 评阅。';
+   if (!window.confirm('为“' + paper.name + '”启动 AI 评卷？\n' + scope + '\n保留已出分、人工暂存、申诉和退回重考记录。')) return;
+   setBusy(true);
+   setError('');
+   setMessage('');
+   try {
+     const {queued} = await call('/' + paper.id + '/ai-grading', {method:'POST'});
+     const count = queued > 0 ? '已加入评分队列 ' + queued + ' 份答卷。' : '当前没有可补评的答卷。';
+     setMessage('“' + paper.name + '”已启用 AI 评卷。' + count + (ended ? '' : '后续交卷自动评分。'));
+     setTick(v => v + 1);
+   } catch (e) { setError((e as Error).message); }
+   finally { setBusy(false); }
+ }
  async function end(paper:Paper){if(!window.confirm(`确认结束“${paper.name}”？将禁止新开考，并按已保存答案收取进行中的答卷。成绩和历史记录继续保留。`))return;setBusy(true);setError('');try{await call(`/${paper.id}/end`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:'管理员手动结束考试'})});setMessage('考试已结束，进行中的答卷将由后台收卷');change({bucket:'ended',page:'1'});setTick(v=>v+1);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  async function copy(paper:Paper){setBusy(true);setError('');try{const result=await call(`/${paper.id}/copy`,{method:'POST'});navigate(`/admin/exam-papers/${result.generatedId}`);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  async function remove(paper:Paper){if(!window.confirm(`确认删除草稿“${paper.name}”？`))return;setBusy(true);try{const response=await deleteAdminExamPaper(paper.id);if(response.result!=='success')throw Error(response.messageInfo||'删除失败');setMessage('草稿已删除');setTick(v=>v+1);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
@@ -37,6 +51,9 @@ export function AdminExamPapersPage(){
      <td>{typeName[paper.paper_type] || '其他'}<small className="member-account">{paper.duration} 分钟</small></td>
      <td>{draft ? '发布前设置时间' : <><small>开放：{date(paper.opens_at)}</small><br/><small>{paper.ended_at ? '结束：' + date(paper.ended_at) : '截止：' + date(paper.closes_at)}</small></>}</td>
      <td><span className={'paper-state state-' + paper.badge}>{badges[paper.badge]}</span>
+       {paper.ai_enabled > 0 && <small className="paper-ai-state">
+         {paper.ai_active > 0 ? 'AI 评分中 · ' + paper.ai_active + ' 份' : 'AI 评卷已启用'}
+       </small>}
        {paper.pending_count > 0 && <small className="paper-pending">待批阅 {paper.pending_count} 人</small>}</td>
      <td>{paper.creator_name}</td>
      <td><div className="paper-row-actions">
@@ -46,6 +63,8 @@ export function AdminExamPapersPage(){
        </> : <>
          {paper.pending_count > 0 && <Link className="primary-button" to={manage + '?state=pending'}>阅卷（{paper.pending_count}）</Link>}
          <Link className={paper.pending_count > 0 ? 'ghost-button' : 'primary-button'} to={manage}>{ended ? '成绩 / 批阅' : '管理考试'}</Link>
+         {!paper.ai_enabled && <button className="ghost-button" disabled={busy}
+           onClick={() => void startAi(paper, ended)}>启动 AI 评卷</button>}
          {paper.pending_count === 0 && !ended && <Link className="ghost-button" to={manage + '?state=submitted'}>阅卷</Link>}
          {!ended && <button className="ghost-button" disabled={busy} onClick={() => setAudience({id:paper.id,publish:false})}>管理人员</button>}
        </>}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   applyForFormalAssessment, fetchSelfAssessment, fetchSelfAssessmentPool, fetchSelfAssessments, saveSelfAssessment, startSelfAssessment,
 } from '../api';
@@ -31,6 +31,8 @@ function SelfAssessmentIndex() {
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const [selections, setSelections] = useState<Record<number, number[]>>({});
 
   useEffect(() => {
     const abort = new AbortController();
@@ -77,54 +79,64 @@ function SelfAssessmentIndex() {
     }
   }
 
+  const stage = data?.stages.find(item => item.id === Number(params.get('stage')))
+    ?? data?.stages.find(item => item.active)
+    ?? data?.stages.find(item => item.id === data.recent[0]?.stageId)
+    ?? data?.stages[0];
+  const qualified = data && stage && stage.passCount >= data.passesRequired;
+  const application = stage?.application;
   return <div className="page-stack self-assessment">
-    <section className="panel">
+    <section className="panel self-assessment-stage">
       <div className="panel-heading">
-        <div><h2>阶段自考</h2><p>每卷随机选 15–20 题，按题库原分值计分，得分率达到 70% 即通过。</p></div>
+        <div><h2>阶段自考</h2>
+          <p>每卷 15–20 题，得分率达到 70% 即通过。不限时，可保存进度。</p></div>
         <Link className="ghost-button" to="/student/practice">去强化练习</Link>
       </div>
-      <div className="self-assessment-facts">
-        <span>不限时，可保存进度</span><span>可多选题库，高阶段包含低阶段题目</span><span>同阶段通过 3 次即可申请考核</span>
-      </div>
-    </section>
-    {error && <div className="error-banner" role="alert">{error} {!data &&
-      <button className="ghost-button" onClick={() => setRetry(value => value + 1)}>重试</button>}</div>}
-    {!data && !error && <p className="page-state" role="status">正在读取自考进度…</p>}
-    {data?.stages.length === 0 && <section className="panel"><h3>暂未找到可用的阶段题库</h3>
-      <p>题库需绑定阶段题目并授权给当前账号。可以联系管理员检查题库权限。</p></section>}
-    {data && <div className="self-assessment-grid">
-      {data.stages.map(stage => {
-        const qualified = stage.passCount >= data.passesRequired;
-        const application = stage.application;
-        return <section className="panel self-assessment-stage" key={stage.id}>
-          <div className="panel-heading">
-            <h3>{stage.name}</h3>
-            <span className={'member-state' + (qualified ? '' : ' is-locked')}>{qualified ? '自评完成' : '自评中'}</span>
+      {error && <div className="error-banner" role="alert">{error} {!data &&
+        <button className="ghost-button" onClick={() => setRetry(value => value + 1)}>重试</button>}</div>}
+      {!data && !error && <p className="page-state" role="status">正在读取自考进度…</p>}
+      {data?.stages.length === 0 && <section className="self-empty"><h3>暂未找到可用的阶段题库</h3>
+        <p>题库需绑定阶段题目并授权给当前账号。可以联系管理员检查题库权限。</p></section>}
+      {data && stage && <>
+        <div className="self-stage-controls">
+          <label>自考阶段
+            <select value={stage.id} disabled={busy} onChange={event => setParams({stage: event.target.value}, {replace:true})}>
+              {data.stages.map(item => <option key={item.id} value={item.id}>
+                {item.name}{item.active ? ' · 未交卷' : item.application ? ' · ' + applicationStatus[item.application.status]
+                  : item.passCount >= data.passesRequired ? ' · 已达标' : ''}
+              </option>)}
+            </select>
+          </label>
+          <div className="self-stage-progress">
+            <div className="self-progress-label">
+              <span>累计通过 <strong>{stage.passCount} / {data.passesRequired} 次</strong></span>
+              <span>{qualified ? '已达到考核申请条件' : '还需通过 ' + (data.passesRequired - stage.passCount) + ' 次可申请考核'}</span>
+            </div>
+            <progress aria-label={stage.name + '自考完成进度'} value={Math.min(stage.passCount, data.passesRequired)} max={data.passesRequired} />
           </div>
-          <div className="self-progress-label"><span>累计通过</span><strong>{stage.passCount} / {data.passesRequired} 次</strong></div>
-          <progress aria-label={stage.name + '自考完成进度'} value={Math.min(stage.passCount, data.passesRequired)} max={data.passesRequired} />
-          {stage.markedQuestionCount > 0 && <p className="self-assessment-mark">
-            已标记 {stage.markedQuestionCount} 道错题，所选题库中的标记题会优先抽取
-          </p>}
-          {stage.active ? <div className="self-assessment-choice">
-            <span>{stage.active.banks.map(bank => bank.name).join('、')} · 有一份未交卷</span>
-            <Link className="primary-button" to={base + '/' + stage.active.id}>继续自考</Link>
-          </div> : stage.banks.length > 0 ? <SelfAssessmentBankPicker stageId={stage.id} banks={stage.banks}
-            previousBankIds={data.recent.find(item => item.stageId === stage.id)?.banks.map(bank => bank.fieldId)}
-            busy={busy} onGenerate={ids => void generate(stage.id, ids)} /> : <p>当前没有已授权题库。</p>}
-          {qualified && <div className="self-assessment-application">
-            {application && <div><strong>正式考核申请 · {applicationStatus[application.status]}</strong>
-              {application.paperName && <p>{application.paperName}</p>}
-              {application.reviewNote && <p>{application.reviewNote}</p>}</div>}
-            {(!application || application.status === 'rejected') &&
-              <button className="ghost-button" disabled={busy} onClick={() => void apply(stage.id)}>
-                {application ? '重新申请' : '申请正式考核'}
-              </button>}
-            {application?.status === 'approved' && <Link className="ghost-button" to="/student/exam-papers">查看考试安排</Link>}
-          </div>}
-        </section>;
-      })}
-    </div>}
+        </div>
+        {stage.markedQuestionCount > 0 && <p className="self-assessment-mark">
+          已标记 {stage.markedQuestionCount} 道错题，所选题库中的标记题会优先抽取
+        </p>}
+        {stage.active ? <div className="self-assessment-choice">
+          <span>{stage.active.banks.map(bank => bank.name).join('、')} · 有一份未交卷</span>
+          <Link className="primary-button" to={base + '/' + stage.active.id}>继续自考</Link>
+        </div> : stage.banks.length > 0 ? <SelfAssessmentBankPicker key={stage.id} stageId={stage.id} banks={stage.banks}
+          selection={selections[stage.id]} onSelect={ids => setSelections(current => ({...current, [stage.id]: ids}))}
+          previousBankIds={data.recent.find(item => item.stageId === stage.id)?.banks.map(bank => bank.fieldId)}
+          busy={busy} onGenerate={ids => void generate(stage.id, ids)} /> : <p>当前没有已授权题库。</p>}
+        {qualified && <div className="self-assessment-application">
+          {application && <div><strong>正式考核申请 · {applicationStatus[application.status]}</strong>
+            {application.paperName && <p>{application.paperName}</p>}
+            {application.reviewNote && <p>{application.reviewNote}</p>}</div>}
+          {(!application || application.status === 'rejected') &&
+            <button className="ghost-button" disabled={busy} onClick={() => void apply(stage.id)}>
+              {application ? '重新申请' : '申请正式考核'}
+            </button>}
+          {application?.status === 'approved' && <Link className="ghost-button" to="/student/exam-papers">查看考试安排</Link>}
+        </div>}
+      </>}
+    </section>
     {!!data?.recent.length && <section className="panel">
       <div className="panel-heading"><h3>近期自考</h3></div>
       <div className="table-shell"><table className="data-table">
@@ -142,15 +154,15 @@ function SelfAssessmentIndex() {
   </div>;
 }
 
-function SelfAssessmentBankPicker({ stageId, banks, previousBankIds, busy, onGenerate }: {
+function SelfAssessmentBankPicker({ stageId, banks, previousBankIds, selection, onSelect, busy, onGenerate }: {
   stageId: number; banks: SelfAssessmentBank[]; previousBankIds?: number[]; busy: boolean;
+  selection?: number[]; onSelect: (ids: number[]) => void;
   onGenerate: (fieldIds: number[]) => void;
 }) {
-  const [selection, setSelection] = useState<number[]>();
   const [pool, setPool] = useState<{ key: string; count?: number; error?: string }>();
   const first = banks.find(bank => bank.questionCount >= 15) ?? banks.find(bank => bank.questionCount > 0);
   const previous = banks.filter(bank => bank.questionCount > 0 && previousBankIds?.includes(bank.fieldId));
-  const selected = selection ?? (previous.length ? previous.map(bank => bank.fieldId) : first ? [first.fieldId] : []);
+  const selected = selection?.filter(id => banks.some(bank => bank.fieldId === id && bank.questionCount > 0)) ?? (previous.length ? previous.map(bank => bank.fieldId) : first ? [first.fieldId] : []);
   const multi = selected.length > 1;
   const key = selected.join(',');
 
@@ -170,18 +182,18 @@ function SelfAssessmentBankPicker({ stageId, banks, previousBankIds, busy, onGen
 
   return <div className="self-assessment-picker">
     <fieldset disabled={busy}>
-      <legend>选择题库（可多选）</legend>
+      <legend>选择题库 <small>可多选，高阶段包含低阶段题目</small></legend>
       <div className="self-bank-options">
-        {banks.map(bank => <label key={bank.fieldId}>
+        {banks.map(bank => <label key={bank.fieldId} className={selected.includes(bank.fieldId) ? "is-selected" : undefined}>
           <input type="checkbox" checked={selected.includes(bank.fieldId)} disabled={bank.questionCount === 0}
-            onChange={event => setSelection(event.target.checked
+            onChange={event => onSelect(event.target.checked
               ? [...selected, bank.fieldId] : selected.filter(id => id !== bank.fieldId))} />
           <span>{bank.name}</span><small>{bank.questionCount} 题</small>
         </label>)}
       </div>
     </fieldset>
     <div className="self-assessment-choice">
-      <span role="status">{combined?.error || (count === undefined ? '正在合并题库…' :
+      <span role="status">已选 {selected.length} 个题库 · {combined?.error || (count === undefined ? '正在合并题库…' :
         selected.length === 0 ? '请选择题库' : '可组卷 ' + count + ' 题')}</span>
       <button className="primary-button" disabled={busy || (count ?? 0) < 15}
         onClick={() => onGenerate(selected)}>生成自考试卷</button>

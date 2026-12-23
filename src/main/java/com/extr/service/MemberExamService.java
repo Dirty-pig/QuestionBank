@@ -300,7 +300,7 @@ public class MemberExamService {
         String grade=h.getSubmitTime()==null?"ungraded":pending>0?"pending":"complete";
         if(!old.isEmpty() && ("complete".equals(old.get(0).get("grade_status")) || "legacy".equals(old.get(0).get("grade_status"))))grade=old.get(0).get("grade_status").toString();
         if(!old.isEmpty() && !"ungraded".equals(old.get(0).get("grade_status")) && h.getSubmitTime()!=null)kind=Objects.toString(old.get(0).get("submit_kind"),kind);
-        if(!old.isEmpty() && "ungraded".equals(old.get(0).get("grade_status")))db.update("update et_exam_summary set objective_score=? where history_id=?",h.getPointGet(),h.getHistId());
+        if(!old.isEmpty() && "ungraded".equals(old.get(0).get("grade_status")))db.update("update et_exam_summary set objective_score=?,pending_count=? where history_id=?",h.getPointGet(),pending,h.getHistId());
         Long submitted=h.getSubmitTime()==null?null:h.getSubmitTime().getTime();
         if(old.isEmpty())db.update("insert into et_exam_summary(history_id,paper_id,user_id,started_at,deadline,submitted_at,answered,objective_score,pending_count,grade_status,version,submit_kind) values(?,?,?,?,?,?,?,?,?,?,0,?)",h.getHistId(),h.getExamPaperId(),h.getUserId(),h.getCreateTime().getTime(),state.deadline,submitted,state.answers.size(),h.getPointGet(),pending,grade,kind);
         else db.update("update et_exam_summary set deadline=?,submitted_at=?,answered=?,grade_status=?,submit_kind=? where history_id=?",state.deadline,submitted,state.answers.size(),grade,kind,h.getHistId());
