@@ -13,8 +13,10 @@ public interface PaperAssemblyMapper {
     List<PaperAssembly.Membership> stageMemberships(@Param("ids") List<Integer> ids, @Param("keys") List<Integer> keys);
     List<PaperAssembly.Membership> bankMemberships(@Param("ids") List<Integer> ids,
             @Param("scopes") List<PaperAssembly.Scope> scopes);
-    List<SelfAssessment.BankCount> selfAssessmentBanks(@Param("fieldIds") List<Integer> fieldIds);
-    List<Integer> selfAssessmentPool(@Param("stageId") int stageId, @Param("fieldId") int fieldId);
-    List<QuestionQueryResult> selfAssessmentQuestions(@Param("stageId") int stageId, @Param("fieldId") int fieldId,
+    List<SelfAssessment.BankMembership> selfAssessmentMemberships(@Param("fieldIds") List<Integer> fieldIds);
+    int selfAssessmentPoolSize(@Param("stageIds") List<Integer> stageIds, @Param("fieldIds") List<Integer> fieldIds);
+    List<Integer> selfAssessmentPool(@Param("stageIds") List<Integer> stageIds, @Param("fieldIds") List<Integer> fieldIds);
+    List<QuestionQueryResult> selfAssessmentQuestions(@Param("stageIds") List<Integer> stageIds,
+            @Param("fieldIds") List<Integer> fieldIds,
             @Param("ids") List<Integer> ids);
 }

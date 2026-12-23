@@ -29,6 +29,12 @@ public class SelfAssessmentController {
         return assessments.overview(user);
     }
 
+    @GetMapping("/student/self-assessments/stages/{stageId}/pool")
+    public Pool pool(@AuthenticationPrincipal UserInfo user, @PathVariable int stageId,
+                     @RequestParam List<Integer> fieldIds) {
+        return assessments.pool(user, stageId, fieldIds);
+    }
+
     @PostMapping("/student/self-assessments/attempts")
     public Attempt start(@AuthenticationPrincipal UserInfo user, @RequestBody Start input) {
         return assessments.start(user, input);

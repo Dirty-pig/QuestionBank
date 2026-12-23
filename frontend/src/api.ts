@@ -618,9 +618,15 @@ function assessmentMutation<T>(path: string, method: 'POST' | 'PUT', body?: unkn
     body: body === undefined ? undefined : JSON.stringify(body) });
 }
 
-export function startSelfAssessment(stageId: number, fieldId: number) {
+export function fetchSelfAssessmentPool(stageId: number, fieldIds: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ fieldIds });
+  return request<{ questionCount: number }>(
+    `/api/app/student/self-assessments/stages/${stageId}/pool?${params}`, { signal });
+}
+
+export function startSelfAssessment(stageId: number, fieldIds: number[]) {
   return assessmentMutation<import('./selfAssessment').SelfAssessmentAttempt>(
-    '/api/app/student/self-assessments/attempts', 'POST', { stageId, fieldId });
+    '/api/app/student/self-assessments/attempts', 'POST', { stageId, fieldIds });
 }
 
 export function fetchSelfAssessment(id: number, signal?: AbortSignal) {

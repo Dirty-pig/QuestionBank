@@ -309,6 +309,7 @@ CREATE TABLE IF NOT EXISTS et_self_assessment_attempt (
   stage_id INT NOT NULL,
   field_id INT NOT NULL,
   bank_name VARCHAR(128) NOT NULL,
+  bank_selection CLOB,
   paper_xml CLOB NOT NULL,
   answers_json CLOB NOT NULL,
   total_points DECIMAL(16,4) NOT NULL,

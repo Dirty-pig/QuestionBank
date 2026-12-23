@@ -8,6 +8,7 @@ export interface SelfAssessmentAttempt {
   stageId: number;
   fieldId: number;
   bankName: string;
+  banks: Array<{ fieldId: number; name: string }>;
   createdAt: number;
   submittedAt: number | null;
   totalPoints: number;
@@ -34,6 +35,7 @@ export interface SelfAssessmentOverview {
     name: string;
     banks: SelfAssessmentBank[];
     passCount: number;
+    markedQuestionCount: number;
     active: SelfAssessmentAttempt | null;
     application: SelfAssessmentApplication | null;
   }>;
@@ -48,6 +50,7 @@ export interface SelfAssessmentSheet {
     html: string;
     outcome: 'correct' | 'wrong' | 'blank' | null;
     earnedPoints: number | null;
+    reviewMarked: boolean;
   }>;
   answers: Record<number, string>;
   sourceCounts: Partial<Record<'new' | 'wrong' | 'revisit', number>>;
