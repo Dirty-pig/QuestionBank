@@ -22,9 +22,9 @@ public final class SelfAssessment {
                         Attempt active, Application application) {}
     public record Overview(List<Stage> stages, List<Attempt> recent, int passesRequired) {}
     public record Item(Map<String, Object> question, String html, String outcome, BigDecimal earnedPoints,
-                       boolean reviewMarked) {}
+                       boolean reviewMarked, String referenceAnswer, String analysis) {}
     public record Sheet(Attempt attempt, int revision, List<Item> items, Map<Integer, String> answers,
-                        Map<String, Integer> sourceCounts) {}
+                        Map<String, Integer> sourceCounts, com.extr.service.GradingRecords.Feedback feedback) {}
     public record Review(String decision, Integer paperId, String note) {}
     public record FormalPaper(int id, String name, int status, Integer stageId) {}
     public record ApplicationPage(List<Application> items, int page, int totalPages) {}

@@ -38,6 +38,9 @@ public class PaperCreatorParam {
 	 */
 	private float paperPoint;
     private boolean scaledScore;
+    private boolean aiGrading;
+    public boolean isAiGrading() { return aiGrading; }
+    public void setAiGrading(boolean enabled) { aiGrading = enabled; }
 
     public boolean isScaledScore() { return scaledScore; }
     public void setScaledScore(boolean value) { scaledScore = value; }

@@ -2,11 +2,12 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { createAdminExamPaper, editAssembly, fetchAssemblyCandidates, fetchAssemblyCategories, fetchAssemblyStages, generateAssembly, saveAssembly } from '../api';
 import { AssemblyQuestion } from '../components/AssemblyQuestion';
+import { AiGradingToggle } from '../components/AiGrading';
 import { ExamScoreToggle } from '../components/ExamScoreToggle';
 import { assemblyNames, scoreText } from '../paperAssembly';
 import type { AssemblyCandidates, AssemblyCategory, AssemblyConfig, AssemblyItem, AssemblyPreview, AssemblyRatioMode, AssemblyStage } from '../paperAssembly';
 
-const initial = { name: '', total: '100', passPoint: '60', duration: '120', paperType: '2', ratios: ['50', '30', '20'], scopes: [] as AssemblyConfig['scopes'], scaledScore: false };
+const initial = { name: '', total: '100', passPoint: '60', duration: '120', paperType: '2', ratios: ['50', '30', '20'], scopes: [] as AssemblyConfig['scopes'], scaledScore: false, aiGrading: false };
 const ratioLabels = { type: '题型', stage: '入岗阶段', bank: '各组及通识' };
 
 function parseRatio(draft: string): number {
@@ -154,7 +155,7 @@ export function AdminExamPaperCreatePage() {
     void run(async () => {
       if (mode === 'manual') {
         const response = await createAdminExamPaper({ paperName: config.name, paperType: config.paperType, time: config.duration,
-          passPoint: config.passPoint, paperPoint: config.total, questionKnowledgePointRate: {}, scaledScore: form.scaledScore });
+          passPoint: config.passPoint, paperPoint: config.total, questionKnowledgePointRate: {}, scaledScore: form.scaledScore, aiGrading: form.aiGrading });
         if (response.result !== 'success' || !response.generatedId) throw new Error(response.messageInfo || '创建失败');
         navigate(`/admin/exam-papers/${response.generatedId}`); return;
       }
@@ -197,6 +198,7 @@ export function AdminExamPaperCreatePage() {
           <label>考试时间（分钟）<input required type="number" min="1" max="1440" step="1" value={form.duration} onChange={e => change('duration', e.target.value)} /></label>
           <label>试卷类型<select value={config.paperType} onChange={e => change('paperType', e.target.value)}><option value="1">随机试卷</option><option value="2">模拟考试</option><option value="3">专家试卷</option></select></label>
         </div>
+        <AiGradingToggle checked={form.aiGrading} onChange={value => change('aiGrading', value)} />
         <ExamScoreToggle checked={form.scaledScore} onChange={value => change('scaledScore', value)}
           passText={form.scaledScore && total !== null && form.passPoint !== '' ? `及格线 ${scoreText(config.passPoint * 100 / total)}%` : undefined} />
         {form.scaledScore && <p className="status-note">保存草稿时锁定当前及格比例。之后增删题目或调整分值，最终成绩按实际卷面满分折算。</p>}
@@ -246,7 +248,7 @@ export function AdminExamPaperCreatePage() {
     {error && <div className="error-banner" role="alert">{error}</div>}
     {preview && mode === 'auto' && <section className="panel" aria-label="整卷预览">
       <div className="panel-heading"><h2>整卷预览 · {preview.config.name}</h2><span>{preview.items.length} 题 / 实际 {scoreText(preview.actualTotal)} 分</span></div>
-      <p>目标 {preview.config.total} 分 · {preview.config.scaledScore ? `百分制及格 ${scoreText(preview.config.passPoint * 100 / preview.config.total)}%` : `及格 ${preview.config.passPoint} 分`} · {preview.config.duration} 分钟</p>
+      <p>目标 {preview.config.total} 分 · {preview.config.scaledScore ? `百分制及格 ${scoreText(preview.config.passPoint * 100 / preview.config.total)}%` : `及格 ${preview.config.passPoint} 分`} · {preview.config.duration} 分钟 · {preview.config.aiGrading ? 'AI 评卷' : '常规评卷'}</p>
       {preview.excludedCount > 0 && <p className="assembly-warning">已排除 {preview.excludedCount} 道内容或分值无效的候选题。</p>}
       <div className="table-shell"><table className="data-table"><thead><tr><th>{ratioLabels[preview.config.ratioMode ?? 'type']}</th><th>目标分数</th><th>实际分数</th><th>目标比例</th><th>实际比例</th><th>题量</th><th>可用题量</th></tr></thead>
         <tbody>{preview.stats.map((s, i) => <tr key={s.name}><td>{s.name}</td><td>{scoreText(s.targetScore)}</td><td>{scoreText(s.actualScore)}</td><td>{s.targetRatio}%</td><td>{scoreText(s.actualRatio)}%</td><td>{s.count}</td><td>{preview.candidateCounts[i]}</td></tr>)}</tbody></table></div>

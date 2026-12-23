@@ -55,8 +55,19 @@ public class ExamScoreService {
         return new Basis(policy(paper), decimal(rawTotal), rawPass);
     }
 
+    public boolean aiGrading(int paper) {
+        return db.queryForObject("select count(*) from et_ai_paper where paper_id=?", Integer.class, paper) > 0;
+    }
+
+    public void setAiGrading(int paper, boolean enabled) {
+        if (aiGrading(paper) == enabled) return;
+        if (enabled) db.update("insert into et_ai_paper(paper_id) values(?)", paper);
+        else db.update("delete from et_ai_paper where paper_id=?", paper);
+    }
+
     public void decorate(ExamPaper paper) {
         if (paper == null) return;
+        paper.setAiGrading(aiGrading(paper.getId()));
         Policy stored = policy(paper.getId());
         if (stored != null) {
             paper.setScaledScore(stored.enabled());
@@ -84,6 +95,7 @@ public class ExamScoreService {
     }
 
     public void copy(int from, int to) {
+        db.update("insert into et_ai_paper(paper_id) select ? from et_ai_paper where paper_id=?", to, from);
         db.update("insert into et_exam_score_policy(paper_id,enabled,initial_total,initial_pass) "
                 + "select ?,enabled,initial_total,initial_pass from et_exam_score_policy where paper_id=?", to, from);
     }

@@ -35,19 +35,23 @@ public class SelfAssessmentService {
     private final CategoryAccessService access;
     private final SelfAssessmentApplications applications;
     private final ObjectMapper json;
+    private final GradingRecords grading;
+    private final AiGrader grader;
 
     public SelfAssessmentService(JdbcTemplate db, PaperAssemblyMapper assembly, CategoryAccessService access,
-                                 SelfAssessmentApplications applications, ObjectMapper json) {
+                                 SelfAssessmentApplications applications, ObjectMapper json, GradingRecords grading, AiGrader grader) {
         this.db = db;
         this.assembly = assembly;
         this.access = access;
         this.applications = applications;
         this.json = json;
+        this.grading = grading;
+        this.grader = grader;
     }
 
-    private record Stored(Attempt attempt, String paper, String answers, int revision) {}
+    record Stored(Attempt attempt, String paper, String answers, int revision) {}
     private record Past(int attemptId, String outcome) {
-        boolean marked() { return "wrong".equals(outcome) || "blank".equals(outcome); }
+        boolean marked() { return "wrong".equals(outcome) || "blank".equals(outcome) || "partial".equals(outcome); }
     }
     private record Draw(int id, String source) {}
 
@@ -58,7 +62,7 @@ public class SelfAssessmentService {
         var stages = assembly.stages();
         Map<Integer, Map<Integer, Set<Integer>>> memberships = new HashMap<>();
         if (!fields.isEmpty()) {
-            for (var row : assembly.selfAssessmentMemberships(fields.stream().map(CategoryAccessService.Field::fieldId).toList())) {
+            for (var row : assembly.selfAssessmentMemberships(grader.configured(), fields.stream().map(CategoryAccessService.Field::fieldId).toList())) {
                 memberships.computeIfAbsent(row.stageId(), ignored -> new HashMap<>())
                         .computeIfAbsent(row.fieldId(), ignored -> new HashSet<>()).add(row.questionId());
             }
@@ -105,7 +109,7 @@ public class SelfAssessmentService {
     public Pool pool(UserInfo user, int stageId, List<Integer> fieldIds) {
         var stageIds = requireStageScope(stageId);
         var bankIds = selectedBanks(user.getUserid(), fieldIds).stream().map(SelectedBank::fieldId).toList();
-        return new Pool(assembly.selfAssessmentPoolSize(stageIds, bankIds));
+        return new Pool(assembly.selfAssessmentPoolSize(grader.configured(), stageIds, bankIds));
     }
 
     @Transactional
@@ -125,14 +129,14 @@ public class SelfAssessmentService {
             selectedBanks(userId, ongoing.get(0).banks().stream().map(SelectedBank::fieldId).toList());
             return ongoing.get(0);
         }
-        var pool = assembly.selfAssessmentPool(scope, bankIds);
+        var pool = assembly.selfAssessmentPool(grader.configured(), scope, bankIds);
         require(pool.size() >= MIN_QUESTIONS, HttpStatus.CONFLICT, "所选题库合计不足15道可自动判分的题，请再选题库");
 
         var draw = drawQuestions(pool, past(userId, input.stageId()).getOrDefault(input.stageId(), Map.of()),
                 !completed(userId, input.stageId()));
         var ids = draw.stream().map(Draw::id).toList();
         Map<Integer, QuestionQueryResult> questions = new HashMap<>();
-        assembly.selfAssessmentQuestions(scope, bankIds, ids)
+        assembly.selfAssessmentQuestions(grader.configured(), scope, bankIds, ids)
                 .forEach(question -> questions.put(question.getQuestionId(), question));
         require(questions.keySet().containsAll(ids), HttpStatus.CONFLICT, "题库刚刚更新，请重新组卷");
         var paper = ids.stream().map(questions::get).toList();
@@ -189,7 +193,7 @@ public class SelfAssessmentService {
                 from (
                   select a.stage_id,i.question_id,max(a.id) attempt_id
                   from et_self_assessment_attempt a join et_self_assessment_item i on i.attempt_id=a.id
-                  where a.user_id=? and a.submitted_at is not null
+                  where a.user_id=? and a.submitted_at is not null and i.outcome is not null
                 """ + stageFilter + """
                   group by a.stage_id,i.question_id
                 ) latest join et_self_assessment_item i
@@ -264,19 +268,23 @@ public class SelfAssessmentService {
             if (!value.isBlank()) answers.put(entry.getKey(), value.trim());
         }
         if (submit) {
+            boolean ai = paper.stream().anyMatch(q -> q.getQuestionTypeId() >= 5 ||
+                    q.getQuestionTypeId() == 4 && grader.configured());
             BigDecimal earned = BigDecimal.ZERO;
             List<Object[]> outcomes = new ArrayList<>(paper.size());
             for (var question : paper) {
+                if (ai && question.getQuestionTypeId() >= 4) continue;
                 String outcome = outcome(question, answers.get(question.getQuestionId()));
                 if ("correct".equals(outcome)) earned = earned.add(points(question));
                 outcomes.add(new Object[]{outcome, id, question.getQuestionId()});
             }
-            boolean passed = earned.compareTo(stored.attempt().totalPoints().multiply(PASS_RATE)) >= 0;
-            db.batchUpdate("update et_self_assessment_item set outcome=? where attempt_id=? and question_id=?", outcomes);
+            if (ai) grading.enqueue("self",id);
+            boolean passed = !ai && earned.compareTo(stored.attempt().totalPoints().multiply(PASS_RATE)) >= 0;
+            if (!outcomes.isEmpty()) db.batchUpdate("update et_self_assessment_item set outcome=? where attempt_id=? and question_id=?", outcomes);
             db.update("""
                     update et_self_assessment_attempt set answers_json=?,revision=revision+1,submitted_at=?,earned_points=?,passed=?
                     where id=?
-                    """, encode(answers), System.currentTimeMillis(), earned, passed ? 1 : 0, id);
+                    """, encode(answers), System.currentTimeMillis(), ai ? null : earned, passed ? 1 : 0, id);
         } else {
             db.update("update et_self_assessment_attempt set answers_json=?,revision=revision+1 where id=?", encode(answers), id);
         }
@@ -299,27 +307,75 @@ public class SelfAssessmentService {
         int stageId = stored.attempt().stageId();
         Map<Integer, Past> marks = stored.attempt().submittedAt() != null && !completed(userId, stageId)
                 ? past(userId, stageId).getOrDefault(stageId, Map.of()) : Map.of();
-        List<Item> items = paper(stored).stream().map(question -> view(question, outcomes, marks, baseUrl)).toList();
-        return new Sheet(stored.attempt(), stored.revision(), items, decode(stored.answers(), ANSWERS), sources);
+        var feedback = stored.attempt().submittedAt() == null ? null : grading.feedback("self",stored.attempt().id());
+        List<Item> items = paper(stored).stream().map(question -> view(question, outcomes, marks, baseUrl, feedback)).toList();
+        return new Sheet(stored.attempt(), stored.revision(), items, decode(stored.answers(), ANSWERS), sources, feedback);
     }
 
     @SuppressWarnings("unchecked")
     private static Item view(QuestionQueryResult question, Map<Integer, String> outcomes,
-                             Map<Integer, Past> marks, String baseUrl) {
+                             Map<Integer, Past> marks, String baseUrl, GradingRecords.Feedback feedback) {
         var rendered = MemberExamService.answerableQuestion(question, baseUrl);
         String outcome = outcomes.get(question.getQuestionId());
         var latest = marks.get(question.getQuestionId());
         boolean marked = outcome != null && !"correct".equals(outcome) && latest != null && latest.marked();
+        var grade = feedback == null ? null : feedback.grades().get(question.getQuestionId());
+        var appeal = feedback == null ? null : feedback.appeals().get(question.getQuestionId());
+        BigDecimal score = outcome == null ? null : "correct".equals(outcome) ? points(question) : BigDecimal.ZERO;
+        if (grade != null) score = grade.score();
+        if (appeal != null && appeal.score() != null) score = appeal.score();
         return new Item((Map<String,Object>) rendered.get("question"), (String) rendered.get("html"), outcome,
-                outcome == null ? null : "correct".equals(outcome) ? points(question) : BigDecimal.ZERO, marked);
+                score, marked, feedback == null ? null : question.getAnswer(), feedback == null ? null : question.getAnalysis());
     }
 
     @SuppressWarnings("unchecked")
-    private static List<QuestionQueryResult> paper(Stored stored) {
+    static List<QuestionQueryResult> paper(Stored stored) {
         return Object2Xml.toBean(stored.paper(), List.class);
     }
 
-    private Stored owned(UserInfo user, int id) {
+    Map<Integer,String> submittedAnswers(Stored stored) {
+        return decode(stored.answers(),ANSWERS);
+    }
+
+    Stored submitted(int id) {
+        var rows = db.query("select * from et_self_assessment_attempt where id=? and submitted_at is not null",
+                (rs,row) -> new Stored(attempt(rs,row),rs.getString("paper_xml"),rs.getString("answers_json"),
+                        rs.getInt("revision")),id);
+        require(!rows.isEmpty(),HttpStatus.NOT_FOUND,"找不到已交卷的自考记录");
+        return rows.get(0);
+    }
+
+    void settle(int id) {
+        var stored = submitted(id);
+        var feedback = grading.feedback("self",id);
+        var answers = submittedAnswers(stored);
+        BigDecimal total = BigDecimal.ZERO;
+        boolean pending = false;
+        List<Object[]> updates = new ArrayList<>();
+        for (var q : paper(stored)) {
+            int qid = q.getQuestionId();
+            var appeal = feedback.appeals().get(qid);
+            var grade = feedback.grades().get(qid);
+            String given = answers.get(qid);
+            String outcome = outcome(q,given);
+            BigDecimal score = "correct".equals(outcome) ? points(q) : BigDecimal.ZERO;
+            if (grade != null) score = grade.score();
+            if (appeal != null && appeal.score() != null) score = appeal.score();
+            if (score == null) { pending = true; continue; }
+            total = total.add(score);
+            if (score.compareTo(points(q)) == 0) outcome = "correct";
+            else if (score.signum() > 0) outcome = "partial";
+            else outcome = given == null ? "blank" : "wrong";
+            updates.add(new Object[]{outcome,id,qid});
+        }
+        if (!updates.isEmpty()) db.batchUpdate("update et_self_assessment_item set outcome=? where attempt_id=? and question_id=?",updates);
+        boolean passed = !pending && total.compareTo(stored.attempt().totalPoints().multiply(PASS_RATE))>=0;
+        db.update("update et_self_assessment_attempt set earned_points=?,passed=?,revision=revision+1 where id=?",
+                pending?null:total,passed?1:0,id);
+        db.update("update et_ai_job set state=? where kind='self' and attempt_id=?",pending?"review":"complete",id);
+    }
+
+    Stored owned(UserInfo user, int id) {
         var rows = db.query("select * from et_self_assessment_attempt where id=? and user_id=?",
                 (rs, row) -> new Stored(attempt(rs, row), rs.getString("paper_xml"), rs.getString("answers_json"),
                         rs.getInt("revision")), id, user.getUserid());

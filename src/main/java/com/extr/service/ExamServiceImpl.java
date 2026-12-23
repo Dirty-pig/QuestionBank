@@ -70,6 +70,7 @@ public class ExamServiceImpl implements ExamService {
         requirePaper(patch.summary() == null || patch.summary().length() <= 255, "说明不能超过255个字符");
         float total = patch.total_point() == null ? current.getTotal_point() : patch.total_point();
         int pass = patch.pass_point() == null ? current.getPass_point() : patch.pass_point();
+        if (patch.aiGrading() != null) scores.setAiGrading(id, patch.aiGrading());
         if (patch.scaledScore() != null) scores.setMode(current, patch.scaledScore());
         var policy = scores.policy(id);
         boolean scaled = policy != null && policy.enabled();
@@ -174,6 +175,7 @@ public class ExamServiceImpl implements ExamService {
 
     private void captureScorePolicy(ExamPaper paper) {
         requirePaper(Float.isFinite(paper.getTotal_point()), "卷面满分无效");
+        if (paper.isAiGrading()) scores.setAiGrading(paper.getId(), true);
         scores.create(paper.getId(), ExamScoreService.decimal(paper.getTotal_point()), paper.getPass_point(), paper.isScaledScore());
     }
 

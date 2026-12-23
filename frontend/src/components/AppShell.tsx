@@ -95,6 +95,7 @@ export function AppShell({ children, user, onLogout }: AppShellProps) {
       items: [
         { to: '/admin/exam-papers', label: '试卷列表' },
         { to: '/admin/exam-papers/new', label: '添加试卷' },
+        { to: '/admin/grade-appeals', label: '评分申诉' },
         { to: '/admin/self-assessment-applications', label: '考核申请' },
       ],
     },

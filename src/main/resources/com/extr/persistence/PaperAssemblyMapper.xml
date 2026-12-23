@@ -88,7 +88,7 @@
     join et_answer_stage s on s.stage_id=a.stage_id and s.state=1
   </sql>
   <sql id="selfAssessmentEligible">
-    <include refid="eligible"/> and q.question_type_id in (1,2,4)
+    <include refid="eligible"/> <if test="!ai">and q.question_type_id in (1,2,4)</if>
     and not exists(select 1 from et_knowledge_point unavailable
                    where unavailable.point_name=p.point_name and coalesce(unavailable.state,0) != 1)
   </sql>
@@ -116,7 +116,7 @@
     order by q.id
   </select>
   <select id="selfAssessmentQuestions" resultType="com.extr.controller.domain.QuestionQueryResult" timeout="5">
-    select q.id questionId,q.content,q.answer,q.question_type_id questionTypeId,q.points questionPoint,
+    select q.id questionId,q.content,q.answer,q.analysis,q.question_type_id questionTypeId,q.points questionPoint,
       p.point_id knowledgePointId,p.point_name pointName,f.field_name fieldName
     from et_question q join (
       select q.id question_id,min(p.point_id) point_id

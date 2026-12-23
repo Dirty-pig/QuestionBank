@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ExamAudienceDialog } from '../components/ExamAudienceDialog';
+import { AiGradingToggle } from '../components/AiGrading';
 import { ExamScoreToggle } from '../components/ExamScoreToggle';
 import { sanitizePaperPreview } from '../paperAssembly';
 import {
@@ -99,6 +100,7 @@ export function AdminExamPaperDetailPage() {
   const [durationInput, setDurationInput] = useState('');
   const [passPointInput, setPassPointInput] = useState('');
   const [totalPointInput, setTotalPointInput] = useState('');
+  const [aiGrading, setAiGrading] = useState(false);
   const [scaledScore, setScaledScore] = useState(false);
   const [paperType, setPaperType] = useState('2');
   const [summary, setSummary] = useState('');
@@ -132,6 +134,7 @@ export function AdminExamPaperDetailPage() {
     setDurationInput(String(detail.paper?.duration ?? ''));
     setPassPointInput(String(detail.paper?.pass_point ?? ''));
     setTotalPointInput(String(detail.paper?.total_point ?? ''));
+    setAiGrading(!!detail.paper?.aiGrading);
     setScaledScore(!!detail.paper?.scaledScore);
     setPaperType(detail.paper?.paper_type || '2');
     setSummary(detail.paper?.summary || '');
@@ -210,7 +213,7 @@ export function AdminExamPaperDetailPage() {
         name,
         duration,
         ...(scaledScore ? {} : { pass_point: passPoint, total_point: totalPoint }),
-        scaledScore,
+        aiGrading, scaledScore,
         paper_type: paperType,
         summary,
       });
@@ -340,7 +343,7 @@ export function AdminExamPaperDetailPage() {
   if (previewOnly || paper.status !== 0) return <div className="page-stack assembly-page">
     <section className="panel"><div className="panel-heading"><h2>整卷预览 · {paper.name}</h2>
       <div className="secondary-actions">{paper.status === 0 ? <button type="button" className="ghost-button" onClick={() => setPreviewOnly(false)}>返回编辑</button> : <><Link className="ghost-button" to="/admin/exam-papers">返回列表</Link><Link className="primary-button" to={`/admin/exam-papers/${examPaperId}/manage`}>管理考试</Link></>}</div></div>
-      <p>共 {contentItems.length} 题 · 实际 {Number(computedTotalPoint.toFixed(1))} 分 · {paper.scaledScore ? `百分制及格 ${paper.initialPassPercent}%` : `及格 ${paper.pass_point} 分`} · {durationInput || '—'} 分钟</p>
+      <p>共 {contentItems.length} 题 · 实际 {Number(computedTotalPoint.toFixed(1))} 分 · {paper.scaledScore ? `百分制及格 ${paper.initialPassPercent}%` : `及格 ${paper.pass_point} 分`} · {durationInput || '—'} 分钟 · {paper.aiGrading ? 'AI 评卷' : '常规评卷'}</p>
       <div className="assembly-readonly"><ol className="question-render-list">{contentItems.map((item, index) => <li key={item.question.questionId}>
         <article className="assembly-paper-question"><h3>第 {index + 1} 题 · {getQuestionTypeLabel(item.question.questionTypeId)} · {item.question.questionPoint} 分</h3>
           <fieldset disabled><div dangerouslySetInnerHTML={{ __html: sanitizePaperPreview(item.html) }} /></fieldset></article>
@@ -404,6 +407,7 @@ export function AdminExamPaperDetailPage() {
             {scaledScore ? '卷面满分（随题目合计）' : '总分'}
             <input required type="number" step="0.1" readOnly={scaledScore} value={scaledScore ? paper.total_point : totalPointInput} onChange={(event) => setTotalPointInput(event.target.value)} />
           </label>
+          <AiGradingToggle checked={aiGrading} onChange={setAiGrading} />
           <ExamScoreToggle checked={scaledScore} onChange={setScaledScore} />
           <label>
             试卷类型

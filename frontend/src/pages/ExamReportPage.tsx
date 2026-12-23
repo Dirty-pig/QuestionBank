@@ -4,6 +4,8 @@ import { fetchExamReport, fetchExamResult } from '../api';
 import type { ExamReportPayload, ExamResultPayload } from '../types';
 import { protectedQuestionContent } from '../protectedQuestionContent';
 
+import { QuestionFeedback, GradingStatus, gradingActive, useGradeRefresh } from '../components/AiGrading';
+
 function addQuestionNo(html: string, index: number) {
   return html.replace(
     '<span class="question-no"></span>',
@@ -39,6 +41,17 @@ export function ExamReportPage() {
       });
     return () => controller.abort();
   }, [examPaperId, historyId]);
+
+  useGradeRefresh(gradingActive(payload?.feedback), async signal => {
+    if (!examPaperId) return;
+    const report = await fetchExamReport(examPaperId, historyId, signal);
+    if (signal.aborted) return;
+    if (!gradingActive(report.feedback)) {
+      const next = await fetchExamResult(examPaperId, historyId, signal);
+      if (!signal.aborted) setResult(next);
+    }
+    if (!signal.aborted) setPayload(report);
+  });
 
   if (error) {
     return <div className="error-banner">{error}</div>;
@@ -82,6 +95,7 @@ export function ExamReportPage() {
             <h2>考试结果</h2>
             <span>共 {counts.total} 题 · {pending ? '待批阅' : passed ? '已通过' : '未通过'}</span>
           </div>
+          <GradingStatus feedback={payload.feedback} />
           <div className="hero-metrics">
             <div className="metric-card">
               <span>{scaled ? '百分制成绩' : '得分'}</span>
@@ -139,6 +153,10 @@ export function ExamReportPage() {
                   : item.score?.status === 'pending' ? '待批阅' : '未记录'}
               </p>
               <div dangerouslySetInnerHTML={{ __html: addQuestionNo(item.html, index) }} />
+              {payload.historyId && <QuestionFeedback kind="exam" attempt={payload.historyId}
+                qid={item.question.questionId} feedback={payload.feedback}
+                choice={item.question.questionTypeId < 4 ? {score: item.score?.earned, max: item.question.questionPoint} : undefined}
+                canAppeal={!pending && item.score?.status === 'graded' && item.score.earned != null} />}
             </li>
           ))}
         </ol>

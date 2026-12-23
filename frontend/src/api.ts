@@ -79,7 +79,7 @@ async function parseResponse<T>(response: Response): Promise<T> {
   return (await response.text()) as T;
 }
 
-async function request<T>(input: string, init?: RequestInit): Promise<T> {
+export async function request<T>(input: string, init?: RequestInit): Promise<T> {
   const epoch = authEpoch;
   const response = await fetch(resolveUrl(input), {
     credentials: 'include',
@@ -613,7 +613,7 @@ export function fetchSelfAssessments(signal?: AbortSignal) {
   return request<import('./selfAssessment').SelfAssessmentOverview>('/api/app/student/self-assessments', { signal });
 }
 
-function assessmentMutation<T>(path: string, method: 'POST' | 'PUT', body?: unknown) {
+export function assessmentMutation<T>(path: string, method: 'POST' | 'PUT', body?: unknown) {
   return request<T>(path, { method, headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body) });
 }

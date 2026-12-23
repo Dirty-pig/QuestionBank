@@ -45,10 +45,13 @@ export interface SelfAssessmentOverview {
 export interface SelfAssessmentSheet {
   attempt: SelfAssessmentAttempt;
   revision: number;
+  feedback: import('./components/AiGrading').Feedback | null;
   items: Array<{
     question: { questionId: number; questionTypeId: number; questionPoint: number };
     html: string;
-    outcome: 'correct' | 'wrong' | 'blank' | null;
+    outcome: 'correct' | 'wrong' | 'blank' | 'partial' | null;
+    referenceAnswer?: string;
+    analysis?: string;
     earnedPoints: number | null;
     reviewMarked: boolean;
   }>;

@@ -57,6 +57,7 @@ public class ExamLifecycleService {
   var rows=db.queryForList("select cast(status as signed) status from et_exam_paper where id=? for update",paper);check(!rows.isEmpty(),"试卷不存在");check(((Number)rows.get(0).get("status")).intValue()==0,"仅草稿允许删除，已发布考试请结束保留记录");
   check(db.queryForObject("select count(*) from et_user_exam_history where exam_paper_id=?",Integer.class,paper)==0,"试卷已有考试记录，不能删除");
   db.update("delete from et_exam_participant where paper_id=?",paper);db.update("delete from et_exam_audience where paper_id=?",paper);db.update("delete from et_exam_control where paper_id=?",paper);
+  db.update("delete from et_ai_paper where paper_id=?",paper);
   db.update("delete from et_exam_score_policy where paper_id=?",paper);db.update("delete from et_exam_paper where id=?",paper);return Map.of("result","success");
  }
 }

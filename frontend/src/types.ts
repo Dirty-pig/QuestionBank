@@ -68,6 +68,7 @@ export interface ExamPaper {
   pass_point: number;
   total_point: number;
   scaledScore?: boolean;
+  aiGrading?: boolean;
   initialPassPercent?: number | null;
   paper_type: string;
   status: number;
@@ -470,6 +471,8 @@ export interface ExamReportItem {
 }
 
 export interface ExamReportPayload extends ExamScoreDisplay {
+  historyId?: number;
+  feedback?: import('./components/AiGrading').Feedback;
   examPaperId: number;
   submitted: boolean;
   gradingStatus?: string;
@@ -535,6 +538,7 @@ export interface ExamPaperCreatePayload {
   paperPoint: number;
   paperType: string;
   scaledScore?: boolean;
+  aiGrading?: boolean;
 }
 
 export interface WrongQuestionItem {

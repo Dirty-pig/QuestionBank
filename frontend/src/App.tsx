@@ -31,6 +31,7 @@ import { isAdmin, isSuperAdmin } from './permissions';
 import { StudentExamPapersPage } from './pages/StudentExamPapersPage';
 import { PracticeIndexPage } from './pages/PracticeIndexPage';
 import { SelfAssessmentPage } from './pages/SelfAssessmentPage';
+import { GradeAppealsPage } from './pages/GradeAppealsPage';
 import { SelfAssessmentApplicationsPage } from './pages/SelfAssessmentApplicationsPage';
 import { ExamNavigationProvider } from './examNavigation';
 import type { ExamNavigationController } from './examNavigation';
@@ -348,6 +349,7 @@ function AppRoutes() {
       <Route path="/admin/sys-admin-list" element={<RequireAuth><RequireSuperAdmin><><SystemConfigPage /></></RequireSuperAdmin></RequireAuth>} />
       <Route path="/admin/add-admin" element={<RequireAuth><RequireSuperAdmin><><SystemConfigPage /></></RequireSuperAdmin></RequireAuth>} />
       <Route path="/admin/question-catalog" element={<RequireAuth><RequireAdmin><AdminQuestionCatalogPage /></RequireAdmin></RequireAuth>} />
+      <Route path="/admin/grade-appeals" element={<RequireAuth><RequireAdmin><GradeAppealsPage /></RequireAdmin></RequireAuth>} />
       <Route path="/admin/self-assessment-applications" element={<RequireAuth><RequireAdmin><SelfAssessmentApplicationsPage /></RequireAdmin></RequireAuth>} />
       <Route path="/admin/fields" element={<Navigate to="/admin/question-catalog" replace />} />
       <Route path="/admin/points/:fieldId" element={<Navigate to="/admin/question-catalog?tab=points" replace />} />

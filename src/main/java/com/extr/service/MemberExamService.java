@@ -20,6 +20,7 @@ import com.extr.util.xml.Object2Xml;
 @Service
 public class MemberExamService {
     @org.springframework.beans.factory.annotation.Autowired private ExamScoreService scores;
+    @org.springframework.beans.factory.annotation.Autowired private GradingRecords grading;
     @org.springframework.beans.factory.annotation.Autowired
     private ExamAudienceService audience;
     @org.springframework.beans.factory.annotation.Autowired
@@ -278,18 +279,23 @@ public class MemberExamService {
     }
     private void finishStored(ExamHistory h,MemberExamState s) {
         BigDecimal score = BigDecimal.ZERO;
-        for (QuestionQueryResult q : questions(h.getContent())) {
-            if (q.getQuestionTypeId() < 5) score = score.add(initialScore(q, s.answers));
+        boolean ai = scores.aiGrading(h.getExamPaperId());
+        var paper = questions(h.getContent());
+        for (QuestionQueryResult q : paper) {
+            if (q.getQuestionTypeId() < (ai ? 4 : 5)) score = score.add(initialScore(q, s.answers));
         }
         float total = score.floatValue();
         check(Float.isFinite(total), HttpStatus.CONFLICT, "累计分数超出范围");
         h.setPointGet(total);h.setSubmitTime(new Date());
         h.setDuration((int)Math.max(0,Math.min(s.durationSeconds,(System.currentTimeMillis()-h.getCreateTime().getTime())/1000)));
         h.setAnswerSheet(Object2Xml.toXml(s));locks.saveState(h);index(h,s,System.currentTimeMillis()>=s.deadline?"timeout":"member");
+        if (ai && paper.stream().anyMatch(q -> q.getQuestionTypeId() >= 4))
+            grading.enqueue("exam",h.getHistId());
     }
     private void index(ExamHistory h,MemberExamState state,String kind) {
         var db=operations.jdbc();
-        int pending=(int)questions(h.getContent()).stream().filter(q->q.getQuestionTypeId()>=5).count();
+        int threshold = scores.aiGrading(h.getExamPaperId()) ? 4 : 5;
+        int pending=(int)questions(h.getContent()).stream().filter(q->q.getQuestionTypeId()>=threshold).count();
         var old=db.queryForList("select grade_status,submit_kind from et_exam_summary where history_id=?",h.getHistId());
         String grade=h.getSubmitTime()==null?"ungraded":pending>0?"pending":"complete";
         if(!old.isEmpty() && ("complete".equals(old.get(0).get("grade_status")) || "legacy".equals(old.get(0).get("grade_status"))))grade=old.get(0).get("grade_status").toString();
@@ -341,6 +347,7 @@ public class MemberExamService {
               and version=? and version<2147483647 and grade_status in ('pending','complete','legacy')
             """, id, paper, user, version);
         check(changed == 1, HttpStatus.CONFLICT, "答卷已退回或批阅已更新，请刷新后重试");
+        grading.returned(id);
         operations.audit(paper, actor, "RETURN_FOR_RETAKE", "history=" + id + ",user=" + user
                 + ",version=" + version + ",grade=" + (prior.isEmpty() ? "legacy" : prior.get(0)));
         return Map.of("result","success","historyId",id);
@@ -407,6 +414,7 @@ public class MemberExamService {
                     rows, new int[]{Types.INTEGER, Types.INTEGER, Types.DOUBLE, Types.INTEGER, Types.BIGINT});
         }
         db.update("update et_exam_summary set version=version+1 where history_id=?", id);
+        grading.stopExam(id, "review");
         return Map.of("result", "success", "version", work.version() + 1, "savedAt", savedAt);
     }
 
@@ -416,6 +424,23 @@ public class MemberExamService {
         Map<Integer,BigDecimal> marks = new LinkedHashMap<>(work.marks());
         changes.resetFills().forEach(marks::remove);
         marks.putAll(changes.marks());
+        return applyMarks(paper,id,actor,work,marks,"GRADE");
+    }
+
+    void adjustOnAppeal(int paper, int id, int version, int qid, BigDecimal score, int actor) {
+        var request = new GradeRequest(com.fasterxml.jackson.databind.node.IntNode.valueOf(version),Map.of(),List.of());
+        GradeWork work = gradeWork(paper,id,request);
+        var q = work.questions().get(qid);
+        check(q != null && score.signum()>=0 && score.compareTo(maxScore(q))<=0,
+                HttpStatus.BAD_REQUEST, "复核分数超出范围");
+        check(operations.jdbc().queryForObject("select count(*) from et_exam_mark_draft where history_id=?",
+                Integer.class,id)==0,HttpStatus.CONFLICT,"请先处理本卷暂存的人工评分");
+        var marks = new LinkedHashMap<>(work.marks());
+        marks.put(qid,score);
+        applyMarks(paper,id,actor,work,marks,"APPEAL_GRADE");
+    }
+
+    private Object applyMarks(int paper, int id, int actor, GradeWork work, Map<Integer,BigDecimal> marks, String event) {
         check(work.questions().values().stream().noneMatch(q -> q.getQuestionTypeId() >= 5 && !marks.containsKey(q.getQuestionId())),
                 HttpStatus.BAD_REQUEST, "请完成全部简答题评分");
 
@@ -449,7 +474,8 @@ public class MemberExamService {
         db.update("update et_exam_summary set objective_score=?,pending_count=0,grade_status='complete',version=version+1 where history_id=?",
                 objective, id);
         db.update("delete from et_exam_mark_draft where history_id=?", id);
-        operations.audit(paper, actor, "GRADE", "history=" + id + ",previous=" + previous + ",total=" + total.toPlainString());
+        grading.stopExam(id, "complete");
+        operations.audit(paper, actor, actor == 0 ? "AI_GRADE" : event, "history=" + id + ",previous=" + previous + ",total=" + total.toPlainString());
         var result = new LinkedHashMap<String, Object>(Map.of("result", "success", "score", totalFloat, "version", work.version() + 1));
         var basis = scoreBasis(history, papers.getExamPaperById(paper));
         if (basis.scaled()) {
@@ -531,6 +557,8 @@ public class MemberExamService {
         return new GradeChanges(values, resetFills);
     }
 
+    public GradingRecords.Feedback feedback(int id) { return grading.feedback("exam",id); }
+
     public String gradingStatus(int id){var rows=operations.jdbc().queryForList("select grade_status from et_exam_summary where history_id=?",String.class,id);return rows.isEmpty()?"legacy":rows.get(0);}
     @Transactional(readOnly = true) public Object adminAnswer(int paper, int id) {
         var h = exams.getUserExamHistoryByHistId(id);
@@ -551,6 +579,7 @@ public class MemberExamService {
         boolean legacy = versions.isEmpty() || "legacy".equals(versions.get(0).get("grade_status"));
         Map<String,Object> result = new LinkedHashMap<>();
         result.put("historyId", id);
+        result.put("feedback", grading.feedback("exam",id));
         result.put("version", versions.isEmpty() ? 0 : versions.get(0).get("version"));
         result.put("questions", questions);
         result.put("answers", answers);
@@ -630,7 +659,7 @@ public class MemberExamService {
         return new BigDecimal(Float.toString(question.getQuestionPoint()));
     }
 
-    private static BigDecimal initialScore(QuestionQueryResult q, Map<Integer,AnswerSheetItem> answers) {
+    static BigDecimal initialScore(QuestionQueryResult q, Map<Integer,AnswerSheetItem> answers) {
         AnswerSheetItem a = answers.get(q.getQuestionId());
         return a != null && canonical(q.getAnswer(), q.getQuestionTypeId()).equals(canonical(a.getAnswer(), q.getQuestionTypeId()))
                 ? maxScore(q) : BigDecimal.ZERO;
@@ -672,7 +701,7 @@ public class MemberExamService {
         return result;
     }
     @SuppressWarnings("unchecked")
-    private List<QuestionQueryResult> questions(String content) {
+    List<QuestionQueryResult> questions(String content) {
         check(content!=null && content.length()<=2000000 && !content.isBlank(),HttpStatus.CONFLICT,"试卷内容为空");
         List<QuestionQueryResult> list=Object2Xml.toBean(content,List.class);
         check(list.size()<=1000 && !list.isEmpty(),HttpStatus.CONFLICT,"试卷题量无效，请联系管理员");return list;

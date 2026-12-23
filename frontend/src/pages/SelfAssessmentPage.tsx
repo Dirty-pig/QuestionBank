@@ -8,8 +8,10 @@ import { selectQuestionOption } from '../questionOptions';
 import { applicationStatus, assessmentDate } from '../selfAssessment';
 import type { SelfAssessmentBank, SelfAssessmentOverview, SelfAssessmentSheet } from '../selfAssessment';
 
+import { QuestionFeedback, ScoreSummary, gradingActive, useGradeRefresh } from '../components/AiGrading';
+
 const base = '/student/self-assessment';
-const outcomeLabels = { correct: '答对', wrong: '答错', blank: '未作答' } as const;
+const outcomeLabels = { correct: '答对', wrong: '答错', partial: '部分得分', blank: '未作答' } as const;
 
 export function SelfAssessmentPage() {
   const { attemptId } = useParams();
@@ -40,6 +42,11 @@ function SelfAssessmentIndex() {
     });
     return () => abort.abort();
   }, [retry]);
+
+  useGradeRefresh(!!data?.recent.some(row => row.earnedPoints == null) && !busy, async signal => {
+    const next = await fetchSelfAssessments(signal);
+    if (!signal.aborted) setData(next);
+  });
 
   async function generate(stageId: number, fieldIds: number[]) {
     setBusy(true);
@@ -125,8 +132,8 @@ function SelfAssessmentIndex() {
           <th scope="col">交卷时间</th><th scope="col">答卷</th></tr></thead>
         <tbody>{data.recent.map(item => <tr key={item.id}>
           <td>{data.stages.find(stage => stage.id === item.stageId)?.name || '阶段 ' + item.stageId}</td>
-          <td>{item.banks.map(bank => bank.name).join('、')}</td><td>{item.earnedPoints} / {item.totalPoints}</td>
-          <td><span className={'member-state' + (item.passed ? '' : ' is-locked')}>{item.passed ? '通过' : '未通过'}</span></td>
+          <td>{item.banks.map(bank => bank.name).join('、')}</td><td>{item.earnedPoints ?? '—'} / {item.totalPoints}</td>
+          <td><span className={'member-state' + (item.passed ? '' : ' is-locked')}>{item.earnedPoints == null ? '待评分' : item.passed ? '通过' : '未通过'}</span></td>
           <td>{item.submittedAt ? assessmentDate.format(item.submittedAt) : '—'}</td>
           <td><Link to={base + '/' + item.id}>查看答卷</Link></td>
         </tr>)}</tbody>
@@ -223,7 +230,7 @@ function SelfAssessmentAnswerSheet({ id }: { id: number }) {
     for (const item of sheet?.items || []) {
       const { questionId, questionTypeId } = item.question;
       const root = questionRoots.current[questionId];
-      const answer = questionTypeId === 4
+      const answer = questionTypeId >= 4
         ? root?.querySelector<HTMLTextAreaElement>('textarea')?.value.trim()
         : Array.from(root?.querySelectorAll<HTMLInputElement>('input:checked') || [])
           .map(input => input.value).sort().join(',');
@@ -255,20 +262,29 @@ function SelfAssessmentAnswerSheet({ id }: { id: number }) {
 
   const attempt = sheet?.attempt;
   const complete = !!attempt?.submittedAt;
+  useGradeRefresh(gradingActive(sheet?.feedback), async signal => {
+    const next = await fetchSelfAssessment(id, signal);
+    if (!signal.aborted) setSheet(next);
+  });
   return <div className="page-stack self-assessment">
     <section className="panel">
       <div className="panel-heading"><div><h2>{attempt?.banks.map(bank => bank.name).join('、') || '自考答卷'}</h2>
         {sheet && <p>{sheet.items.length} 题 · 满分 {sheet.attempt.totalPoints} 分 · 通过线 70%</p>}</div>
         <Link className="ghost-button" to={base}>返回阶段自考</Link></div>
-      {attempt && complete ? <div className="self-assessment-score">
+      {sheet && attempt && complete ? <>
+        {attempt.earnedPoints != null && <div className="self-assessment-score">
         <div><span>本卷得分</span><strong>{attempt.earnedPoints} / {attempt.totalPoints}</strong></div>
         <div><span>得分率</span><strong>{(100 * (attempt.earnedPoints || 0) / attempt.totalPoints).toFixed(1)}%</strong></div>
         <span className={'member-state' + (attempt.passed ? '' : ' is-locked')}>{attempt.passed ? '通过' : '未通过'}</span>
-      </div> : sheet && <p>新题 {sheet.sourceCounts.new || 0} 道 · 错题 {sheet.sourceCounts.wrong || 0} 道 · 复习题 {sheet.sourceCounts.revisit || 0} 道</p>}
+        </div>}
+        <ScoreSummary feedback={sheet.feedback} rows={sheet.items.map(item => ({
+          id: item.question.questionId, max: item.question.questionPoint, score: item.earnedPoints,
+        }))} />
+      </> : sheet && <p>新题 {sheet.sourceCounts.new || 0} 道 · 错题 {sheet.sourceCounts.wrong || 0} 道 · 复习题 {sheet.sourceCounts.revisit || 0} 道</p>}
     </section>
     {!sheet && error && <div className="error-banner" role="alert">{error} <button className="ghost-button" onClick={() => setRetry(value => value + 1)}>重试</button></div>}
     {!sheet && !error && <p className="page-state" role="status">正在打开答卷…</p>}
-    {sheet?.items.map((item, index) => <section className="panel question-panel protected-question-content" key={item.question.questionId} {...protectedQuestionContent}>
+    {sheet?.items.map((item, index) => <section className="panel question-panel protected-question-content" id={'score-' + item.question.questionId} key={item.question.questionId} {...protectedQuestionContent}>
       <div className="panel-heading"><h3>第 {index + 1} 题</h3><span>{item.question.questionPoint} 分</span></div>
       <fieldset className="training-answer-fieldset" disabled={busy || complete}
         onClick={selectQuestionOption} onChange={() => { if (!complete) { setDirty(true); setNotice(''); } }}>
@@ -277,11 +293,18 @@ function SelfAssessmentAnswerSheet({ id }: { id: number }) {
       {item.outcome && <p className={'member-state' + (item.outcome === 'correct' ? '' : ' is-locked')}>
         {outcomeLabels[item.outcome]} · {item.earnedPoints} / {item.question.questionPoint} 分{item.reviewMarked && ' · 已标记复习'}
       </p>}
+      {complete && <>
+        <p className="grade-reference"><b>参考答案：</b>{item.referenceAnswer || '暂无'}</p>
+        <p className="grade-reference"><b>解析：</b>{item.analysis || '暂无'}</p>
+        <QuestionFeedback kind="self" attempt={id} qid={item.question.questionId} feedback={sheet.feedback}
+          choice={item.question.questionTypeId < 4 ? {score: item.earnedPoints, max: item.question.questionPoint} : undefined}
+          canAppeal={attempt?.earnedPoints != null && item.earnedPoints != null} />
+      </>}
     </section>)}
     {sheet && !complete && <section className="panel self-assessment-actions">
       {error && <p className="error-banner" role="alert">{error}</p>}
       <div className="secondary-actions">
-        <span role="status">{notice || (dirty ? '有新作答待保存' : '可随时暂存，提交后立即判分')}</span>
+        <span role="status">{notice || (dirty ? '有新作答待保存' : '可随时暂存，交卷后可查看答案与解析')}</span>
         <button className="ghost-button" disabled={busy} onClick={() => void save(false)}>保存进度</button>
         <button className="primary-button" disabled={busy} onClick={() => void save(true)}>提交自考试卷</button>
       </div>

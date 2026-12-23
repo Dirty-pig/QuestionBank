@@ -104,7 +104,7 @@ public class PaperAssemblyService {
             quotas = List.copyOf(c.quotas());
         }
         return new Config(c.name().trim(), c.total(), c.passPoint(), c.duration(), c.paperType(),
-                ratios, List.copyOf(scopes), mode, quotas, c.scaledScore());
+                ratios, List.copyOf(scopes), mode, quotas, c.scaledScore(), c.aiGrading());
     }
 
     private static void validateRatios(List<BigDecimal> ratios) {
@@ -288,6 +288,7 @@ public class PaperAssemblyService {
         paper.setStatus(0); paper.setIs_subjective(ctx.items.stream().anyMatch(i -> i.question().getQuestionTypeId() == 5));
         paper.setContent(Object2Xml.toXml(new ArrayList<>(ctx.items.stream().map(Item::question).toList())));
         papers.insertExamPaper(paper);
+        if (ctx.config.aiGrading()) scores.setAiGrading(paper.getId(), true);
         scores.create(paper.getId(), ctx.config.total(), ctx.config.passPoint(), ctx.config.scaledScore());
         return paper.getId();
     }

@@ -13,7 +13,11 @@ public final class PaperAssembly {
     public record Membership(int questionId, String bucket) { }
     public record Config(String name, BigDecimal total, int passPoint, int duration,
             String paperType, List<BigDecimal> ratios, List<Scope> scopes,
-            String ratioMode, List<Quota> quotas, boolean scaledScore) {
+            String ratioMode, List<Quota> quotas, boolean scaledScore, boolean aiGrading) {
+        public Config(String name, BigDecimal total, int passPoint, int duration, String paperType,
+                List<BigDecimal> ratios, List<Scope> scopes, String ratioMode, List<Quota> quotas, boolean scaledScore) {
+            this(name, total, passPoint, duration, paperType, ratios, scopes, ratioMode, quotas, scaledScore, false);
+        }
         public Config(String name, BigDecimal total, int passPoint, int duration,
                 String paperType, List<BigDecimal> ratios, List<Scope> scopes) {
             this(name, total, passPoint, duration, paperType, ratios, scopes, null, null, false);

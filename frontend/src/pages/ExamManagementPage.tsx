@@ -6,8 +6,11 @@ type Row={id:number;version:number|null;returned_id:number|null;name:string;user
 type Data={paper?:{canReturn:boolean;name:string;total_point:number;pass_point:number;duration:number;scaledScore?:boolean;initialPassPercent?:number};items:Row[];total:number;stats:Array<{state:string;amount:number}>;pending:number;config:{opens_at:number|null;closes_at:number|null;version:number}};
 type ReviewMark = { question_id: number; score: number };
 type ReviewDraftMark = { question_id: number; score: number | null; saved_at: number };
-type ReviewQuestion = { questionId: number; questionTypeId: number; questionPoint: number; content: string; answer: string; analysis?: string };
+import { GradeReason, GradingStatus, type Feedback } from '../components/AiGrading';
+
+export type ReviewQuestion = { questionId: number; questionTypeId: number; questionPoint: number; content: string; answer: string; analysis?: string };
 type ReviewAnswer = {
+  feedback?: Feedback;
   historyId: number;
   version: number;
   questions: ReviewQuestion[];
@@ -50,7 +53,7 @@ function reviewOptions(xml: Document, field: 'choiceList' | 'choiceImgList') {
   return values;
 }
 
-function reviewImage(path: string | undefined, label: string) {
+export function reviewImage(path: string | undefined, label: string) {
   const file = path?.trim().replace(/\\/g, '/');
   if (!file || !/^\/?files\//.test(file) || file.split('/').includes('..')) return null;
   const url = questionImageUrl(file);
@@ -59,7 +62,7 @@ function reviewImage(path: string | undefined, label: string) {
   </a>;
 }
 
-const ReviewPrompt = memo(function ReviewPrompt({question, number, response}: {
+export const ReviewPrompt = memo(function ReviewPrompt({question, number, response}: {
   question: ReviewQuestion; number: number; response?: string;
 }) {
   const xml = new DOMParser().parseFromString(question.content || '', 'text/xml');
@@ -315,6 +318,7 @@ export function ExamManagementPage(){
    </div>
    {answer.returned ? <p className="exam-notice">此卷已退回，仅供查阅，不计入成绩。</p>
      : answer.scaledScore && <p>{answer.finalScore == null ? '待批阅' : `百分制成绩 ${answer.finalScore} / 100 · 卷面 ${answer.score} / ${answer.rawTotal}`}</p>}
+   <GradingStatus feedback={answer.feedback} />
    {answer.questions.map((question, index) => {
      const response = answer.answers[question.questionId];
      const isFill = question.questionTypeId === 4;
@@ -329,6 +333,7 @@ export function ExamManagementPage(){
        {response?.images?.map(src => <a key={src} href={'/' + src.replace(/^\//, '')} target="_blank" rel="noreferrer">查看作答图片 </a>)}
        <p className="exam-reference-text"><b>参考答案：</b>{question.answer}</p>
        <p className="exam-reference-text"><b>解析：</b>{question.analysis || '暂无'}</p>
+       <GradeReason grade={answer.feedback?.grades?.[question.questionId]} />
        {isFill && <p className="exam-answer-text">
          系统初判 {answer.initialFills[question.questionId] ?? '—'} 分
          {manualScore !== undefined && <> · 正式人工得分 {manualScore} 分</>}

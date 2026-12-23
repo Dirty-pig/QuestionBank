@@ -69,6 +69,9 @@ public class ExamPaper implements Serializable {
 	protected int field_id;
 	protected int field_name;
 	private boolean scaledScore;
+    private boolean aiGrading;
+    public boolean isAiGrading() { return aiGrading; }
+    public void setAiGrading(boolean enabled) { aiGrading = enabled; }
 	private java.math.BigDecimal initialPassPercent;
 
 	public boolean isScaledScore() { return scaledScore; }

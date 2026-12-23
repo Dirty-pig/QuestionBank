@@ -1351,6 +1351,7 @@ public class AppApiController {
         examPaper.setCreator(userInfo == null ? "0" : String.valueOf(userInfo.getUserid()));
         examPaper.setTotal_point(param.getPaperPoint());
         examPaper.setScaledScore(param.isScaledScore());
+        examPaper.setAiGrading(param.isAiGrading());
         if (param.getQuestionKnowledgePointRate() == null
                 || param.getQuestionKnowledgePointRate().size() == 0) {
             try {
@@ -1738,6 +1739,8 @@ public class AppApiController {
         payload.put("gradingStatus", report.status());
         payload.put("pointGet", pendingGrade ? null : basis.finalScore(report.total()));
         basis.describe(payload, pendingGrade ? null : report.total());
+        payload.put("historyId", examHistory.getHistId());
+        payload.put("feedback", memberExamService.feedback(examHistory.getHistId()));
         payload.put("statistics", report.statistics());
         payload.put("knowledgeStats", report.knowledgeStats());
         payload.put("passed", !pendingGrade && basis.passed(report.total()));

@@ -4,7 +4,7 @@ export interface AssemblyStage { id: number; name: string }
 export interface AssemblyConfig {
   name: string; total: number; passPoint: number; duration: number; paperType: string;
   ratios: number[]; scopes: AssemblyScope[];
-  ratioMode?: AssemblyRatioMode; quotas?: Array<{ key: string; ratio: number }>; scaledScore?: boolean;
+  ratioMode?: AssemblyRatioMode; quotas?: Array<{ key: string; ratio: number }>; scaledScore?: boolean; aiGrading?: boolean;
 }
 export interface AssemblyItem {
   question: { questionId: number; questionTypeId: number; questionPoint: number; answer: string;
