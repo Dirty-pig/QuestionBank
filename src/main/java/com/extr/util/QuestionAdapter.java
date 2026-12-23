@@ -352,14 +352,7 @@ public class QuestionAdapter {
 			sb.append("<span class=\"answer_value\">").append(questionQueryResult.getAnswer())
 					.append("</span><br>");
 		sb.append("</div>");
-		sb.append("<div class=\"answer-desc-detail\">");
-		sb.append("<label class=\"label label-info\">");
-		sb.append("<i class=\"fa fa-paw\"></i><span> 出处</span>");
-		sb.append("</label>");
-		sb.append("<div class=\"answer-desc-content\">");
-		sb.append("<p>");
-		sb.append(questionQueryResult.getReferenceName());
-		sb.append("</p></div></div>");
+		appendReference(sb);
 		sb.append("<div class=\"answer-desc-detail\">");
 		sb.append("<label class=\"label label-warning\">");
 		sb.append("<i class=\"fa fa-flag\"></i><span> 解析</span>");
@@ -666,14 +659,14 @@ public class QuestionAdapter {
 		if (answerSheetItem != null) {
 			if (answerSheetItem.getQuestion_type_id() == 3) {
 				if (answerSheetItem.getAnswer().trim().equals("T"))
-					sb.append("<span>").append("对").append("</span>");
+					sb.append("<span class=\"user-answer-value\">对</span>");
 				else if (answerSheetItem.getAnswer().trim().equals("F"))
-					sb.append("<span>").append("错").append("</span>");
+					sb.append("<span class=\"user-answer-value\">错</span>");
 				else
-					sb.append("<span>").append(answerSheetItem.getAnswer())
+					sb.append("<span class=\"user-answer-value\">").append(answerSheetItem.getAnswer())
 							.append("</span>");
 			} else
-				sb.append("<span>").append(answerSheetItem.getAnswer())
+				sb.append("<span class=\"user-answer-value\">").append(answerSheetItem.getAnswer())
 						.append("</span>");
 			if (answerSheetItem.getImages() != null) {
 				for (String image : answerSheetItem.getImages()) {
@@ -685,24 +678,18 @@ public class QuestionAdapter {
 				}
 			}
 		} else {
-			sb.append("<span>(未作答)</span>");
+			sb.append("<span class=\"user-answer-value\">(未作答)</span>");
 		}
 		sb.append("</div>");
-		sb.append("<div class=\"answer-desc-detail\">");
-		sb.append("<label class=\"label label-info\">");
-		sb.append("<i class=\"fa fa-paw\"></i><span> 出处</span>");
-		sb.append("</label>");
-		sb.append("<div class=\"answer-desc-content\">");
-		sb.append("<p>");
-		sb.append(questionQueryResult.getReferenceName());
-		sb.append("</p></div></div>");
-		sb.append("<div class=\"answer-desc-detail\">");
+		appendReference(sb);
+		sb.append("<div class=\"answer-desc-detail answer-desc-analysis\">");
 		sb.append("<label class=\"label label-warning\">");
 		sb.append("<i class=\"fa fa-flag\"></i><span> 解析</span>");
 		sb.append("</label>");
 		sb.append("<div class=\"answer-desc-content\">");
 		sb.append("<p>");
-		sb.append(questionQueryResult.getAnalysis());
+		String analysis = questionQueryResult.getAnalysis();
+		sb.append(hasDisplayText(analysis) ? analysis : "暂无解析");
 		sb.append("</p></div></div>");
 		sb.append("<div class=\"answer-desc-detail\">");
 		sb.append("<label class=\"label label-success\">");
@@ -717,6 +704,18 @@ public class QuestionAdapter {
 		sb.append("</li>");
 		return sb.toString();
 	}
+	private void appendReference(StringBuilder sb) {
+		String reference = questionQueryResult.getReferenceName();
+		if (!hasDisplayText(reference)) return;
+		sb.append("<div class=\"answer-desc-detail\">")
+				.append("<label class=\"label label-info\"><i class=\"fa fa-paw\"></i><span> 出处</span></label>")
+				.append("<div class=\"answer-desc-content\"><p>").append(reference).append("</p></div></div>");
+	}
+
+	private static boolean hasDisplayText(String text) {
+		return text != null && !text.isBlank() && !"null".equalsIgnoreCase(text.strip());
+	}
+
 	/**
 	 * 
 	 * @param showAnswer
@@ -1043,14 +1042,7 @@ public class QuestionAdapter {
 		}
 		sb.append("</div>");
 		if (showAnalysis) {
-			sb.append("<div class=\"answer-desc-detail\">");
-			sb.append("<label class=\"label label-info\">");
-			sb.append("<i class=\"fa fa-paw\"></i><span> 出处</span>");
-			sb.append("</label>");
-			sb.append("<div class=\"answer-desc-content\">");
-			sb.append("<p>");
-			sb.append(questionQueryResult.getReferenceName());
-			sb.append("</p></div></div>");
+			appendReference(sb);
 			sb.append("<div class=\"answer-desc-detail\">");
 			sb.append("<label class=\"label label-warning\">");
 			sb.append("<i class=\"fa fa-flag\"></i><span> 解析</span>");

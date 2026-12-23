@@ -11,12 +11,21 @@ public class QuestionFilter implements Serializable {
 	private static final long serialVersionUID = -8784942836284858739L;
 
 	private int fieldId;
+	private java.util.List<Integer> excludedIds;
+	public java.util.List<Integer> getExcludedIds() { return excludedIds; }
+	public void setExcludedIds(java.util.List<Integer> value) { excludedIds = value; }
 
 	private int knowledge;
 
 	private int questionType;
 
 	private int answerStageId;
+	private String categoryL1;
+	private String categoryL2;
+	public String getCategoryL1() { return categoryL1; }
+	public void setCategoryL1(String value) { categoryL1 = value; }
+	public String getCategoryL2() { return categoryL2; }
+	public void setCategoryL2(String value) { categoryL2 = value; }
 
 	private String searchParam;
 

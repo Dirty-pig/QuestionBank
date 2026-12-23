@@ -8,6 +8,8 @@ import com.extr.domain.exam.ExamHistory;
 import com.extr.util.Page;
 
 public interface ExamMapper {
+    List<ExamHistory> getDashboardRecentExams(@Param("userId") int userId);
+
 
 	public void addUserExamHistory(ExamHistory examHistory);
 
