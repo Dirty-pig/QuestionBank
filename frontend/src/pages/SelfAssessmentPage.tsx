@@ -103,6 +103,7 @@ function SelfAssessmentIndex() {
             <span>{stage.active.banks.map(bank => bank.name).join('、')} · 有一份未交卷</span>
             <Link className="primary-button" to={base + '/' + stage.active.id}>继续自考</Link>
           </div> : stage.banks.length > 0 ? <SelfAssessmentBankPicker stageId={stage.id} banks={stage.banks}
+            previousBankIds={data.recent.find(item => item.stageId === stage.id)?.banks.map(bank => bank.fieldId)}
             busy={busy} onGenerate={ids => void generate(stage.id, ids)} /> : <p>当前没有已授权题库。</p>}
           {qualified && <div className="self-assessment-application">
             {application && <div><strong>正式考核申请 · {applicationStatus[application.status]}</strong>
@@ -134,13 +135,15 @@ function SelfAssessmentIndex() {
   </div>;
 }
 
-function SelfAssessmentBankPicker({ stageId, banks, busy, onGenerate }: {
-  stageId: number; banks: SelfAssessmentBank[]; busy: boolean; onGenerate: (fieldIds: number[]) => void;
+function SelfAssessmentBankPicker({ stageId, banks, previousBankIds, busy, onGenerate }: {
+  stageId: number; banks: SelfAssessmentBank[]; previousBankIds?: number[]; busy: boolean;
+  onGenerate: (fieldIds: number[]) => void;
 }) {
   const [selection, setSelection] = useState<number[]>();
   const [pool, setPool] = useState<{ key: string; count?: number; error?: string }>();
   const first = banks.find(bank => bank.questionCount >= 15) ?? banks.find(bank => bank.questionCount > 0);
-  const selected = selection ?? (first ? [first.fieldId] : []);
+  const previous = banks.filter(bank => bank.questionCount > 0 && previousBankIds?.includes(bank.fieldId));
+  const selected = selection ?? (previous.length ? previous.map(bank => bank.fieldId) : first ? [first.fieldId] : []);
   const multi = selected.length > 1;
   const key = selected.join(',');
 
