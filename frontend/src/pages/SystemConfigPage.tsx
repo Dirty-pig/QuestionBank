@@ -1,3 +1,7 @@
+import { DepartmentSelect } from '../components/DepartmentSelect';
+import { MemberRoleButton } from '../components/MemberRoleButton';
+import { AccountFields, accountFieldsError, emptyAccountFields } from '../components/AccountFields';
+import { AccountTableCells, AccountTableHeadings, accountColumnCount } from '../components/AccountTableCells';
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { createAdminAdmin, disableAdminUser, enableAdminUser, fetchAdminSystemConfig } from '../api';
@@ -8,10 +12,8 @@ export function SystemConfigPage() {
   const [payload, setPayload] = useState<AdminSystemConfigPayload | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [email, setEmail] = useState('');
-  const [truename, setTruename] = useState('');
+  const [account, setAccount] = useState(emptyAccountFields);
+  const [saving, setSaving] = useState(false);
   const [phone, setPhone] = useState('');
   const [department, setDepartment] = useState('');
   const mode = location.pathname === '/admin/add-admin'
@@ -19,11 +21,12 @@ export function SystemConfigPage() {
     : location.pathname === '/admin/sys-admin-list'
       ? 'admin-list'
       : 'backup';
-  const pageTitle = mode === 'backup' ? '数据备份' : mode === 'admin-list' ? '管理员列表' : '添加管理员';
 
-  const load = async () => {
+  const load = async (page = 1) => {
     try {
-      setPayload(await fetchAdminSystemConfig(1));
+      let data = await fetchAdminSystemConfig(page);
+      if (page > 1 && data.admins.length === 0) data = await fetchAdminSystemConfig(page - 1);
+      setPayload(data);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : '加载失败');
     }
@@ -37,22 +40,23 @@ export function SystemConfigPage() {
     event.preventDefault();
     setMessage('');
     setError('');
+    const validationError = accountFieldsError(account);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+    setSaving(true);
     try {
       const response = await createAdminAdmin({
-        username,
-        password,
-        email,
-        truename,
-        phone,
+        truename: account.truename.trim(),
+        email: account.email.trim().toLowerCase(),
+        password: account.password,
+        phone: phone.trim(),
         department,
-        fieldId: 0,
       });
       if (response.result === 'success') {
         setMessage('管理员已创建');
-        setUsername('');
-        setPassword('');
-        setEmail('');
-        setTruename('');
+        setAccount(emptyAccountFields);
         setPhone('');
         setDepartment('');
         await load();
@@ -61,6 +65,8 @@ export function SystemConfigPage() {
       }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : '创建失败');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -78,67 +84,35 @@ export function SystemConfigPage() {
     <div className="page-stack">
       <section className="panel">
         <div className="panel-heading">
-          <h2>{pageTitle}</h2>
-          <span>沿用旧系统网站设置分组结构</span>
+          <h2>超级管理员管理</h2>
         </div>
-        <div className="result-list">
-          <article className="practice-card">
-            <h3>数据备份</h3>
-            <p>{payload?.backupMessage || '旧系统此处只有入口页，没有实际备份 API。'}</p>
-            <Link className="ghost-button" to="/admin/sys-backup">
-              进入数据备份
-            </Link>
-          </article>
-          <article className="practice-card">
-            <h3>管理员列表</h3>
-            <p>{payload?.adminCount || 0} 名管理员</p>
-            <Link className="ghost-button" to="/admin/sys-admin-list">
-              查看管理员
-            </Link>
-          </article>
-          <article className="practice-card">
-            <h3>添加管理员</h3>
-            <p>对应旧系统 `/admin/add-admin`。</p>
-            <Link className="ghost-button" to="/admin/add-admin">
-              新增管理员
-            </Link>
-          </article>
-        </div>
+        <nav className="admin-section-tabs" aria-label="超级管理员功能">
+          <Link to="/admin/sys-admin-list" className={mode === 'admin-list' ? 'is-active' : undefined} aria-current={mode === 'admin-list' ? 'page' : undefined}>管理员列表</Link>
+          <Link to="/admin/add-admin" className={mode === 'add-admin' ? 'is-active' : undefined} aria-current={mode === 'add-admin' ? 'page' : undefined}>添加管理员</Link>
+          <Link to="/admin/sys-backup" className={mode === 'backup' ? 'is-active' : undefined} aria-current={mode === 'backup' ? 'page' : undefined}>数据备份</Link>
+        </nav>
       </section>
 
-      {mode !== 'admin-list' ? (
+      {mode === 'backup' ? <section className="panel"><div className="panel-heading"><h2>数据备份</h2></div><p>{payload?.backupMessage || '暂不支持在页面发起备份，如需备份请联系系统维护人员。'}</p></section> : null}
+
+      {mode === 'add-admin' ? (
         <section className="panel">
           <div className="panel-heading">
             <h2>添加管理员</h2>
-            <span>对应旧系统 `/admin/add-admin`</span>
+            <span>填写账号信息，创建业务管理员</span>
           </div>
           <form className="filter-grid" onSubmit={handleSubmit}>
+            <AccountFields value={account} onChange={setAccount} />
             <label>
-              用户名
-              <input value={username} onChange={(event) => setUsername(event.target.value)} />
+              手机（选填）
+              <input type="tel" autoComplete="tel" maxLength={40} value={phone} onChange={(event) => setPhone(event.target.value)} />
             </label>
             <label>
-              密码
-              <input value={password} onChange={(event) => setPassword(event.target.value)} />
+              部门小组
+              <DepartmentSelect value={department} onChange={setDepartment} />
             </label>
-            <label>
-              邮箱
-              <input value={email} onChange={(event) => setEmail(event.target.value)} />
-            </label>
-            <label>
-              姓名
-              <input value={truename} onChange={(event) => setTruename(event.target.value)} />
-            </label>
-            <label>
-              手机
-              <input value={phone} onChange={(event) => setPhone(event.target.value)} />
-            </label>
-            <label>
-              部门
-              <input value={department} onChange={(event) => setDepartment(event.target.value)} />
-            </label>
-            <button className="primary-button" type="submit">
-              新增管理员
+            <button className="primary-button" type="submit" disabled={saving}>
+              {saving ? '提交中...' : '新增管理员'}
             </button>
           </form>
           {message ? <div className="status-note" style={{ marginTop: 12 }}>{message}</div> : null}
@@ -146,45 +120,50 @@ export function SystemConfigPage() {
         </section>
       ) : null}
 
-      {mode !== 'add-admin' ? (
+      {mode === 'admin-list' ? (
         <section className="panel">
           <div className="panel-heading">
             <h2>管理员列表</h2>
-            <span>{payload?.adminCount || 0} 项</span>
+            <span>{payload?.adminCount || 0} 人</span>
           </div>
           <div className="table-shell">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>ID</th>
-                  <th>账号</th>
-                  <th>姓名</th>
-                  <th>邮箱</th>
-                  <th>状态</th>
+                  <AccountTableHeadings />
                   <th>操作</th>
                 </tr>
               </thead>
               <tbody>
+                {payload?.admins.length === 0 && <tr><td colSpan={accountColumnCount + 1}>暂无管理员</td></tr>}
                 {payload?.admins.map((item) => (
                   <tr key={item.id}>
-                    <td>{item.id}</td>
-                    <td>{item.username}</td>
-                    <td>{item.truename || '-'}</td>
-                    <td>{item.email || '-'}</td>
-                    <td>{item.enabled === '1' ? '启用' : '禁用'}</td>
-                    <td>
-                      <button className="ghost-button" type="button" onClick={() => void handleDisable(item.id)}>
-                        禁用
-                      </button>
-                      <button className="ghost-button" type="button" onClick={() => void handleEnable(item.id)}>
-                        启用
-                      </button>
-                    </td>
+                    <AccountTableCells account={item} />
+                    <td>{item.username === 'admin' ? <span>超级管理员（受保护）</span> : <div className="member-list-actions">
+                      <MemberRoleButton member={item} roleId={3} onError={setError} onChanged={async () => {
+                        setMessage('已降为普通成员，请在成员列表查看');
+                        await load(payload.page.pageNo);
+                      }} />
+                      {item.enabled === '1'
+                        ? <button className="ghost-button" type="button" onClick={() => void handleDisable(item.id)}>禁用</button>
+                        : <button className="ghost-button" type="button" onClick={() => void handleEnable(item.id)}>启用</button>}
+                    </div>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          {payload && payload.page.totalPage > 1 && (
+            <div className="pagination-bar">
+              <button className="ghost-button" type="button" disabled={payload.page.pageNo <= 1}
+                onClick={() => void load(payload.page.pageNo - 1)}>上一页</button>
+              <span>第 {payload.page.pageNo} / {payload.page.totalPage} 页</span>
+              <button className="ghost-button" type="button" disabled={payload.page.pageNo >= payload.page.totalPage}
+                onClick={() => void load(payload.page.pageNo + 1)}>下一页</button>
+            </div>
+          )}
+          {message && <div className="status-note" role="status">{message}</div>}
+          {error && <div className="error-banner" role="alert">{error}</div>}
         </section>
       ) : null}
     </div>

@@ -17,7 +17,11 @@ public interface ExamPaperMapper {
 			@Param("paperType") String paperType,
 			@Param("page") Page<ExamPaper> page);
 	
-	public void updateExamPaper(ExamPaper examPaper);
+	public int updateExamPaper(ExamPaper examPaper);
+
+    ExamPaper lockExamPaper(@Param("examPaperId") int id);
+
+    int updateDraftProperties(@Param("id") int id, @Param("patch") com.extr.controller.domain.ExamPaperUpdate patch);
 
 	public List<ExamPaper> getExamPaperList4Exam(@Param("paperType")int paperType);
 	

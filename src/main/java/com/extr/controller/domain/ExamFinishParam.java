@@ -8,6 +8,9 @@ public class ExamFinishParam implements Serializable {
 	private static final long serialVersionUID = 4265690784518580278L;
 	private int exam_history_id;
 	private int duration;
+	private Integer revision;
+	public Integer getRevision() { return revision; }
+	public void setRevision(Integer revision) { this.revision = revision; }
 	public int getDuration() {
 		return duration;
 	}

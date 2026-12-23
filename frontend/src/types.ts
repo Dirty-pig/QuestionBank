@@ -17,6 +17,7 @@ export interface UserProfile {
 }
 
 export interface AuthUser {
+  authorities?: string[];
   userid: number;
   username: string;
   trueName?: string;
@@ -33,6 +34,7 @@ export interface AuthUser {
 export interface AuthState {
   authenticated: boolean;
   user: AuthUser | null;
+  activeExamPaperId?: number;
 }
 
 export interface LegacyMessage<T = unknown> {
@@ -40,6 +42,18 @@ export interface LegacyMessage<T = unknown> {
   generatedId?: number;
   messageInfo?: string;
   object?: T;
+}
+
+export interface DepartmentItem {
+  id: number;
+  name: string;
+  memberCount: number;
+}
+
+export interface PracticeCatalog {
+  banks: { fieldId: number; fieldName: string }[];
+  stages: { stageId: number; stageName: string }[];
+  items: QuestionImproveResult[];
 }
 
 export interface QuestionImproveResult {
@@ -59,6 +73,9 @@ export interface ExamPaper {
   duration: number;
   pass_point: number;
   total_point: number;
+  scaledScore?: boolean;
+  aiGrading?: boolean;
+  initialPassPercent?: number | null;
   paper_type: string;
   status: number;
   creator?: string;
@@ -67,18 +84,28 @@ export interface ExamPaper {
   create_time?: string;
 }
 
+export interface StudentExamPaper extends ExamPaper {
+  examState: 'not_started' | 'returned' | 'not_open' | 'closed' | 'in_progress' | 'collecting' | 'pending' | 'complete';
+  gradingStatus: string;
+}
+
 export interface QuestionListItem {
+  creatorName?: string;
   id: number;
   name?: string;
   creator?: string;
   create_time?: string;
   question_type_id?: number;
   questionTypeName?: string;
+  points?: number;
   fieldName?: string;
   referenceName?: string;
   examingPoint?: string;
   keyword?: string;
   analysis?: string;
+  categoryL1?: string;
+  categoryL2?: string;
+  categoryL3?: string;
 }
 
 export interface PracticeQuestion {
@@ -87,14 +114,17 @@ export interface PracticeQuestion {
     questionTypeId: number;
     knowledgePointId: number;
     pointName: string;
-    answer: string;
     questionPoint: number;
-    content: string;
   };
   html: string;
 }
 
 export interface HomePayload {
+  practiceQuestionCount: number;
+  wrongQuestionCount: number;
+  wrongGroups: Array<{ pointId: number; pointName: string; amount: number }>;
+  recentExams: Array<{ histId: number; examPaperId: number; paperName: string; pointGet: number | null; scaledScore?: boolean; submitTime: string }>;
+
   classifyMap: Record<string, QuestionImproveResult[]>;
   wrongKnowledgeMap: Record<string, Record<string, number>>;
   historypaper: ExamPaper[];
@@ -109,11 +139,13 @@ export interface QuestionListPayload {
     knowledge: number;
     questionType: number;
     answerStageId: number;
+    categoryL1: string;
+    categoryL2: string;
     searchParam: string;
   };
   items: QuestionListItem[];
-  fieldList: Array<{ fieldId: number; fieldName: string }>;
-  knowledgeList: Array<{ pointId: number; pointName: string }>;
+  fieldList: Array<{ fieldId: number; fieldName: string; state: boolean }>;
+  knowledgeList: Array<{ pointId: number; pointName: string; fieldId: number; state: number }>;
   questionTypeList: Array<{ id: number; name: string }>;
   answerStageList: Array<{ stageId: number; stageName: string }>;
   page: {
@@ -170,7 +202,8 @@ export interface ExamHistoryItem {
   examPaperId: number;
   paperName: string;
   duration: number;
-  pointGet: number;
+  pointGet: number | null;
+  scaledScore?: boolean;
   createTime?: string | null;
   submitTime?: string | null;
 }
@@ -215,12 +248,34 @@ export interface QuestionContentPayload {
   choiceImgList?: Record<string, string>;
 }
 
+export interface AdminQuestionEditValues {
+  version: number;
+  points: number;
+  difficulty: number;
+  answer?: string | null;
+  analysis?: string | null;
+  categoryL1?: string | null;
+  categoryL2?: string | null;
+  stageName?: string | null;
+  categoryL3?: string | null;
+  authorName?: string | null;
+  sourceGroup?: string | null;
+  questionContent: QuestionContentPayload;
+}
+
+export interface AdminQuestionEditPayload {
+  questionId: number;
+  questionTypeId: number;
+  values: AdminQuestionEditValues;
+}
+
 export interface AdminQuestionDetailItem {
   id: number;
   name?: string;
   content?: string;
   question_type_id?: number;
   questionTypeName?: string;
+  points?: number;
   fieldName?: string;
   pointList?: number[];
   answerStageId?: number;
@@ -229,6 +284,12 @@ export interface AdminQuestionDetailItem {
   referenceName?: string;
   examingPoint?: string;
   keyword?: string;
+  categoryL1?: string;
+  categoryL2?: string;
+  categoryL3?: string;
+  authorName?: string;
+  sourceGroup?: string;
+  scoreRule?: string;
   questionContent?: QuestionContentPayload;
 }
 
@@ -321,12 +382,26 @@ export interface ExamPayload {
   examPaperId: number;
   durationSeconds: number;
   items: PracticeQuestion[];
+  serverNow: number;
+  deadline: number;
+  revision: number;
+  submitted: boolean;
+  draftAnswers: Record<number, AnswerSheetItemPayload>;
+}
+
+export interface ExamDraftResult {
+  result: string;
+  revision: number;
+  submitted: boolean;
+  savedAt: number;
+  serverNow: number;
+  deadline: number;
 }
 
 export interface PracticeSubmitResponse {
   result: string;
   messageInfo?: string;
-  isRight?: boolean;
+  isRight?: boolean | null;
   questionId?: number;
 }
 
@@ -354,20 +429,43 @@ export interface AnswerSheetItemPayload {
   images?: string[];
 }
 
-export interface ExamResultPayload {
+export interface GradeCounts {
+  total: number;
+  right: number;
+  partial: number;
+  wrong: number;
+  pending: number;
+  unrecorded: number;
+}
+
+interface ExamScoreDisplay {
+  scaledScore?: boolean;
+  scoreMax?: number;
+  rawPointGet?: number | null;
+  rawTotal?: number;
+  passPercent?: number | null;
+}
+
+export interface ExamResultPayload extends ExamScoreDisplay {
+  gradingStatus?: string;
   result?: string;
   messageInfo?: string;
   examPaperId: number;
   submitted: boolean;
-  pointGet: number;
+  pointGet: number | null;
   passed: boolean;
   total: number;
   right: number;
   wrong: number;
+  partial?: number;
+  pending?: number;
+  unrecorded?: number;
+  statistics?: GradeCounts;
   createTime?: string | null;
   submitTime?: string | null;
   paper: ExamPaper;
-  knowledgeStats: Record<string, { sum: number; rightTimes: number; wrongTimes: number }>;
+  knowledgeStats: Record<string, { sum: number; rightTimes: number; wrongTimes: number;
+    partialTimes?: number; pendingTimes?: number; unrecordedTimes?: number }>
   answer: Record<string, boolean>;
 }
 
@@ -375,11 +473,19 @@ export interface ExamReportItem {
   question: PracticeQuestion['question'];
   answerSheetItem: AnswerSheetItemPayload | null;
   html: string;
+  score?: { earned: number | null; maximum: number; status: 'graded' | 'pending' | 'unrecorded' };
 }
 
-export interface ExamReportPayload {
+export interface ExamReportPayload extends ExamScoreDisplay {
+  historyId?: number;
+  feedback?: import('./components/AiGrading').Feedback;
   examPaperId: number;
   submitted: boolean;
+  gradingStatus?: string;
+  pointGet?: number | null;
+  passed?: boolean;
+  statistics?: GradeCounts;
+  knowledgeStats?: Record<string, GradeCounts>;
   items: ExamReportItem[];
 }
 
@@ -408,16 +514,23 @@ export interface UserCenterStageAnalysis {
   finishRate: number;
 }
 
+export interface PracticeGroup {
+  name: string;
+  total: number;
+  attempts: number;
+  once: number;
+  twice: number;
+  more: number;
+  types: PracticeGroup[];
+}
+
 export interface UserCenterPayload {
+  trueName?: string | null;
   username: string | null;
   email: string | null;
   field: string | null;
   lastLoginTime: string | null;
-  statistics: UserCenterStatistic[];
-  labels: string;
-  finishrate: string;
-  correctrate: string;
-  answerStageAnalysisList: UserCenterStageAnalysis[];
+  practice: { overview: PracticeGroup; points: PracticeGroup[]; stages: PracticeGroup[] };
 }
 
 export interface ExamPaperCreatePayload {
@@ -430,4 +543,28 @@ export interface ExamPaperCreatePayload {
   time: number;
   paperPoint: number;
   paperType: string;
+  scaledScore?: boolean;
+  aiGrading?: boolean;
 }
+
+export interface WrongQuestionItem {
+  questionId: number; title: string; pointId: number; pointName: string; typeId: number; typeName: string;
+}
+export interface WrongQuestionPagePayload {
+  items: WrongQuestionItem[]; points: Array<{id: number; name: string}>;
+  nextCursor: number; hasMore: boolean; pageSize: number;
+}
+export interface QuestionTrainingPayload extends PracticePayload {
+  batchId?: string;
+  nextCursor: number; hasMore: boolean; pageSize: number;
+  results?: Record<number, TrainingFeedback>;
+}
+
+export interface TrainingFeedback {
+  result: string; questionId: number; gradingStatus: 'auto' | 'self_review' | 'self_marked';
+  isRight: boolean | null; inWrongQuestions: boolean; myAnswer: string;
+  messageInfo?: string;
+}
+
+export interface CategoryField {fieldId:number;fieldName:string}
+export interface CategoryAccess {userId:number;mode:'NONE'|'SELECTED'|'ALL';version:number;fields:CategoryField[]}

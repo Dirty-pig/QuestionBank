@@ -22,6 +22,23 @@ import com.extr.util.Page;
  * @date 2014年6月8日 下午8:32:33
  */
 public interface QuestionMapper {
+    List<QuestionQueryResult> getScopedLegacyQuestions(@Param("pointIds") List<Integer> pointIds, @Param("typeId") int typeId, @Param("stageId") int stageId);
+    List<com.extr.controller.domain.WrongQuestionItem> getWrongQuestionPage(
+        @Param("questions") List<com.extr.domain.question.QuestionHistory> questions,
+        @Param("typeId") int typeId, @Param("limit") int limit);
+    List<com.extr.controller.domain.WrongQuestionItem> getPracticeTrainingPage(
+        @Param("pointIds") List<Integer> pointIds, @Param("after") int after,
+        @Param("typeId") int typeId, @Param("limit") int limit, @Param("selected") List<Integer> selected,
+        @Param("stageId") int stageId);
+    List<QuestionQueryResult> getValidatedTrainingQuestions(@Param("items") List<com.extr.controller.domain.WrongQuestionItem> items);
+
+    List<QuestionImproveResult> countTrainingQuestionsByPointName(@Param("pointIds") List<Integer> pointIds,
+            @Param("stageId") int stageId);
+
+    int countDashboardQuestions(@Param("pointIds") List<Integer> pointIds);
+    List<Integer> getDashboardWrongQuestionIds(@Param("pointIds") List<Integer> pointIds,
+            @Param("questions") List<com.extr.domain.question.QuestionHistory> questions);
+
 
 	List<Field> getAllField(@Param("page") Page<Field> page);
 
@@ -75,6 +92,7 @@ public interface QuestionMapper {
 			@Param("pointId") int pointId) throws Exception;
 
 	public void insertQuestion(Question question) throws Exception;
+	public void updateQuestionArmCategories(Question question);
 
 	public void deleteQuestionByQuestionId(@Param("questionId") int questionId)
 			throws Exception;
@@ -125,6 +143,7 @@ public interface QuestionMapper {
 			@Param("typeIdList") List<Integer> questionTypeIdList);
 
 	public void addField(Field field);
+	public Field getFieldByName(String fieldName);
 
 	public void addKnowledgePoint(KnowledgePoint point);
 
