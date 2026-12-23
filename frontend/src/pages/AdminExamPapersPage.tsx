@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {Fragment,useEffect,useState} from 'react';
 import {Link,useNavigate,useSearchParams} from 'react-router-dom';
 import {ExamAudienceDialog} from '../components/ExamAudienceDialog';
 import {ListActionIcon} from '../components/AdminListControls';
@@ -15,6 +15,8 @@ const date=(value:number|null)=>value?new Date(value).toLocaleString('zh-CN',{ho
 export function AdminExamPapersPage(){
  const navigate=useNavigate();const [params,setParams]=useSearchParams();const requested=params.get('bucket');const bucket:Bucket=requested==='ended'||requested==='draft'||requested==='review'?requested:'active';const type=params.get('type')||'0',query=params.get('search')||'',page=Math.max(1,Number(params.get('page'))||1);
  const [text,setText]=useState(query),[payload,setPayload]=useState<Payload>(),[loading,setLoading]=useState(true),[error,setError]=useState(''),[message,setMessage]=useState(''),[tick,setTick]=useState(0),[busy,setBusy]=useState(false),[audience,setAudience]=useState<{id:number;publish:boolean}|null>(null);
+ const [expandedPaperId,setExpandedPaperId]=useState<number|null>(null);
+ useEffect(()=>setExpandedPaperId(null),[bucket,type,query,page]);
  function change(values:Record<string,string>){const next=new URLSearchParams(params);Object.entries(values).forEach(([key,value])=>next.set(key,value));setParams(next);}
  useEffect(()=>setText(query),[query]);
  useEffect(()=>{const controller=new AbortController();setLoading(true);setError('');call(`?${new URLSearchParams({bucket,type,search:query,page:String(page)})}`,{signal:controller.signal}).then(value=>{if(!controller.signal.aborted)setPayload(value);}).catch(reason=>{if(!controller.signal.aborted)setError(reason.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();},[bucket,type,query,page,tick]);
@@ -48,7 +50,11 @@ export function AdminExamPapersPage(){
    const draft = paper.badge === 'draft';
    const ended = paper.badge === 'manual_end' || paper.badge === 'expired';
    const manage = '/admin/exam-papers/' + paper.id + '/manage';
-   return <tr key={paper.id}>
+   const expanded = expandedPaperId === paper.id;
+   const actionsId = 'paper-actions-' + paper.id;
+   const toggleId = actionsId + '-toggle';
+   return <Fragment key={paper.id}>
+   <tr className={expanded ? 'paper-row-expanded' : undefined}>
      <td><strong>{paper.name}</strong><small className="member-account">总分 {paper.total_point} · 及格 {paper.pass_point}</small></td>
      <td>{typeName[paper.paper_type] || '其他'}<small className="member-account">{paper.duration} 分钟</small></td>
      <td>{draft ? '发布前设置时间' : <><small>开放：{date(paper.opens_at)}</small><br/><small>{paper.ended_at ? '结束：' + date(paper.ended_at) : '截止：' + date(paper.closes_at)}</small></>}</td>
@@ -58,24 +64,41 @@ export function AdminExamPapersPage(){
        </small>}
        {paper.pending_count > 0 && <small className="paper-pending">待批阅 {paper.pending_count} 人</small>}</td>
      <td>{paper.creator_name}</td>
-     <td><div className="paper-row-actions">
-       {draft ? <>
-         <Link className="primary-button admin-list-button" to={'/admin/exam-papers/' + paper.id}><ListActionIcon name="edit" />编辑草稿</Link>
-         <button className="ghost-button admin-list-button" disabled={busy} onClick={() => setAudience({id:paper.id,publish:true})}><ListActionIcon name="publish" />发布</button>
-       </> : <>
-         {paper.pending_count > 0 && <Link className="primary-button admin-list-button" to={manage + '?state=pending'}><ListActionIcon name="review" />阅卷（{paper.pending_count}）</Link>}
-         <Link className={paper.pending_count > 0 ? 'ghost-button admin-list-button' : 'primary-button admin-list-button'} to={manage}><ListActionIcon name="manage" />{ended ? '成绩 / 批阅' : '管理考试'}</Link>
-         {(!paper.ai_enabled || paper.ai_retryable > 0) && <button className="ghost-button admin-list-button" disabled={busy}
-           onClick={() => void startAi(paper, ended)}><ListActionIcon name="ai" />{paper.ai_retryable > 0
-             ? '重试 AI 评卷（' + paper.ai_retryable + '）' : '启动 AI 评卷'}</button>}
-         {paper.pending_count === 0 && !ended && <Link className="ghost-button admin-list-button" to={manage + '?state=submitted'}><ListActionIcon name="review" />阅卷</Link>}
-         {!ended && <button className="ghost-button admin-list-button" disabled={busy} onClick={() => setAudience({id:paper.id,publish:false})}><ListActionIcon name="people" />管理人员</button>}
-       </>}
-       <button className="ghost-button admin-list-button" disabled={busy} onClick={() => void copy(paper)}><ListActionIcon name="copy" />复制为新草稿</button>
-       {!draft && !ended && <button className="ghost-button admin-list-button is-danger" disabled={busy} onClick={() => void end(paper)}><ListActionIcon name="stop" />结束考试</button>}
-       {draft && <button className="ghost-button admin-list-button is-danger" disabled={busy} onClick={() => void remove(paper)}><ListActionIcon name="delete" />删除草稿</button>}
-     </div></td>
-   </tr>;
+     <td>
+       <button id={toggleId} type="button" className="ghost-button admin-list-button paper-actions-toggle"
+         aria-expanded={expanded} aria-controls={actionsId} aria-label={paper.name + (expanded ? '，收起操作' : '，展开操作')}
+         onClick={() => setExpandedPaperId(expanded ? null : paper.id)}>
+         <ListActionIcon name="chevron" />{expanded ? '收起操作' : '展开操作'}
+       </button>
+     </td>
+   </tr>
+   <tr id={actionsId} className="paper-actions-row" hidden={!expanded}>
+     <td colSpan={6}>
+       {expanded && <div className="paper-row-actions" role="group" aria-label={paper.name + '的操作'} onKeyDown={event => {
+         if (event.key === 'Escape') {
+           setExpandedPaperId(null);
+           document.getElementById(toggleId)?.focus();
+         }
+       }}>
+         {draft ? <>
+           <Link className="primary-button admin-list-button" to={'/admin/exam-papers/' + paper.id}><ListActionIcon name="edit" />编辑草稿</Link>
+           <button className="ghost-button admin-list-button" disabled={busy} onClick={() => setAudience({id:paper.id,publish:true})}><ListActionIcon name="publish" />发布</button>
+         </> : <>
+           {paper.pending_count > 0 && <Link className="primary-button admin-list-button" to={manage + '?state=pending'}><ListActionIcon name="review" />阅卷（{paper.pending_count}）</Link>}
+           <Link className={paper.pending_count > 0 ? 'ghost-button admin-list-button' : 'primary-button admin-list-button'} to={manage}><ListActionIcon name="manage" />{ended ? '成绩 / 批阅' : '管理考试'}</Link>
+           {(!paper.ai_enabled || paper.ai_retryable > 0) && <button className="ghost-button admin-list-button" disabled={busy}
+             onClick={() => void startAi(paper, ended)}><ListActionIcon name="ai" />{paper.ai_retryable > 0
+               ? '重试 AI 评卷（' + paper.ai_retryable + '）' : '启动 AI 评卷'}</button>}
+           {paper.pending_count === 0 && !ended && <Link className="ghost-button admin-list-button" to={manage + '?state=submitted'}><ListActionIcon name="review" />阅卷</Link>}
+           {!ended && <button className="ghost-button admin-list-button" disabled={busy} onClick={() => setAudience({id:paper.id,publish:false})}><ListActionIcon name="people" />管理人员</button>}
+         </>}
+         <button className="ghost-button admin-list-button" disabled={busy} onClick={() => void copy(paper)}><ListActionIcon name="copy" />复制为新草稿</button>
+         {!draft && !ended && <button className="ghost-button admin-list-button is-danger" disabled={busy} onClick={() => void end(paper)}><ListActionIcon name="stop" />结束考试</button>}
+         {draft && <button className="ghost-button admin-list-button is-danger" disabled={busy} onClick={() => void remove(paper)}><ListActionIcon name="delete" />删除草稿</button>}
+       </div>}
+     </td>
+   </tr>
+   </Fragment>;
  })}</tbody></table></div>
  {!payload?.items.length&&<div className="paper-empty">当前分区没有符合条件的试卷</div>}
  <div className="pagination-bar"><button className="ghost-button" disabled={!payload||payload.page.pageNo<=1} onClick={()=>change({page:String((payload?.page.pageNo||1)-1)})}>上一页</button><span>第 {payload?.page.pageNo||1} / {payload?.page.totalPage||1} 页</span><button className="ghost-button" disabled={!payload||payload.page.pageNo>=payload.page.totalPage} onClick={()=>change({page:String((payload?.page.pageNo||1)+1)})}>下一页</button></div></>}

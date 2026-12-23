@@ -1,6 +1,7 @@
 import '../admin-list.css';
 
 const icons = {
+  chevron: <path d="m6 9 6 6 6-6" />,
   review: <><path d="M8 3H5v18h14V7l-4-4H8ZM14 3v5h5" /><path d="m8 14 2 2 5-5" /></>,
   manage: <><path d="M4 5h16v14H4zM4 10h16M9 10v9" /><path d="M13 14h4" /></>,
   ai: <><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" /><path d="M19 14v6m-3-3h6" /></>,

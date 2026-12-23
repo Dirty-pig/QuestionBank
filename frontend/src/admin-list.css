@@ -58,3 +58,35 @@
   min-height: 48px;
   padding-block: 0;
 }
+
+.paper-actions-toggle.ghost-button {
+  min-height: 36px;
+  padding: 6px 8px;
+}
+
+.paper-actions-toggle[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+.exam-papers-page .paper-row-expanded > td,
+.exam-papers-page .paper-actions-row > td {
+  background: rgb(var(--brand-rgb) / 4%);
+}
+
+.exam-papers-page .paper-row-expanded > td {
+  border-bottom: 0;
+}
+
+.exam-papers-page .paper-row-expanded > td:first-child,
+.exam-papers-page .paper-actions-row > td {
+  box-shadow: inset 2px 0 var(--brand);
+}
+
+.exam-papers-page .paper-actions-row > td {
+  padding-block: 0 10px;
+}
+
+.paper-actions-row .paper-row-actions {
+  min-width: 0;
+  max-width: none;
+}
