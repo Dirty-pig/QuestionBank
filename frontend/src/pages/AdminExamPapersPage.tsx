@@ -4,7 +4,7 @@ import {ExamAudienceDialog} from '../components/ExamAudienceDialog';
 import {ListActionIcon} from '../components/AdminListControls';
 import {deleteAdminExamPaper} from '../api';
 type Bucket='active'|'ended'|'draft'|'review';
-type Paper={id:number;name:string;duration:number;total_point:number;pass_point:number;paper_type:string;creator_name:string;badge:string;opens_at:number|null;closes_at:number|null;ended_at:number|null;pending_count:number;ai_enabled:number;ai_active:number;ai_retryable:number};
+type Paper={id:number;name:string;duration:number;total_point:number;pass_point:number;paper_type:string;creator_name:string;badge:string;opens_at:number|null;closes_at:number|null;ended_at:number|null;pending_count:number;has_records:number;ai_enabled:number;ai_active:number;ai_retryable:number};
 type Payload={items:Paper[];counts:Record<Bucket,number>;page:{pageNo:number;totalPage:number;totalRecord:number;pageSize:number}};
 const buckets:Array<{id:Bucket;label:string;hint:string}>= [{id:'active',label:'正在进行',hint:'已发布及待开始的考试'},{id:'ended',label:'已经结束',hint:'历史成绩与待批阅答卷'},{id:'review',label:'待阅卷',hint:'集中查看有待批阅答卷的试卷'},{id:'draft',label:'草稿试卷',hint:'编辑后确认名单并发布'}];
 const badges:Record<string,string>={draft:'草稿',manual_end:'手动结束',expired:'已截止',scheduled:'待开始',unbounded:'未设置截止时间',running:'进行中'};
@@ -14,7 +14,7 @@ async function call(path:string,init?:RequestInit){const response=await fetch(ba
 const date=(value:number|null)=>value?new Date(value).toLocaleString('zh-CN',{hour12:false}):'未设置';
 export function AdminExamPapersPage(){
  const navigate=useNavigate();const [params,setParams]=useSearchParams();const requested=params.get('bucket');const bucket:Bucket=requested==='ended'||requested==='draft'||requested==='review'?requested:'active';const type=params.get('type')||'0',query=params.get('search')||'',page=Math.max(1,Number(params.get('page'))||1);
- const [text,setText]=useState(query),[payload,setPayload]=useState<Payload>(),[loading,setLoading]=useState(true),[error,setError]=useState(''),[message,setMessage]=useState(''),[tick,setTick]=useState(0),[busy,setBusy]=useState(false),[audience,setAudience]=useState<{id:number;publish:boolean}|null>(null);
+ const [text,setText]=useState(query),[payload,setPayload]=useState<Payload>(),[loading,setLoading]=useState(true),[error,setError]=useState(''),[message,setMessage]=useState(''),[tick,setTick]=useState(0),[busy,setBusy]=useState(false),[audience,setAudience]=useState<{id:number;publish:boolean;ended?:boolean}|null>(null);
  const [expandedPaperId,setExpandedPaperId]=useState<number|null>(null);
  useEffect(()=>setExpandedPaperId(null),[bucket,type,query,page]);
  function change(values:Record<string,string>){const next=new URLSearchParams(params);Object.entries(values).forEach(([key,value])=>next.set(key,value));setParams(next);}
@@ -38,7 +38,24 @@ export function AdminExamPapersPage(){
  }
  async function end(paper:Paper){if(!window.confirm(`确认结束“${paper.name}”？将禁止新开考，并按已保存答案收取进行中的答卷。成绩和历史记录继续保留。`))return;setBusy(true);setError('');try{await call(`/${paper.id}/end`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:'管理员手动结束考试'})});setMessage('考试已结束，进行中的答卷将由后台收卷');change({bucket:'ended',page:'1'});setTick(v=>v+1);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  async function copy(paper:Paper){setBusy(true);setError('');try{const result=await call(`/${paper.id}/copy`,{method:'POST'});navigate(`/admin/exam-papers/${result.generatedId}`);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
- async function remove(paper:Paper){if(!window.confirm(`确认删除草稿“${paper.name}”？`))return;setBusy(true);try{const response=await deleteAdminExamPaper(paper.id);if(response.result!=='success')throw Error(response.messageInfo||'删除失败');setMessage('草稿已删除');setTick(v=>v+1);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+ async function remove(paper:Paper) {
+   const kind = paper.badge === 'draft' ? '草稿' : '试卷';
+   if (!window.confirm(`确认删除${kind}“${paper.name}”？删除后无法恢复。`)) return;
+   setBusy(true);
+   setError('');
+   setMessage('');
+   try {
+     const response = await deleteAdminExamPaper(paper.id);
+     if (response.result !== 'success') throw Error(response.messageInfo || '删除失败');
+     setExpandedPaperId(null);
+     setMessage(kind + '已删除');
+     setTick(value => value + 1);
+   } catch (error) {
+     setError((error as Error).message);
+   } finally {
+     setBusy(false);
+   }
+ }
  return <div className="page-stack exam-papers-page">
  <section className="panel paper-library-header"><div className="panel-heading"><div><h2>试卷管理</h2><p>按考试进度管理试卷，历史成绩随卷保留。</p></div><Link className="primary-button" to="/admin/exam-papers/new">＋ 创建试卷</Link></div>
  <div className="paper-sections" role="tablist" aria-label="试卷状态分区">{buckets.map(tab=><button key={tab.id} role="tab" aria-selected={bucket===tab.id} className={bucket===tab.id?'is-active':''} onClick={()=>change({bucket:tab.id,page:'1'})}><span>{tab.label}<b>{payload?.counts[tab.id]??'—'}</b></span><small>{tab.hint}</small></button>)}</div>
@@ -90,11 +107,14 @@ export function AdminExamPapersPage(){
              onClick={() => void startAi(paper, ended)}><ListActionIcon name="ai" />{paper.ai_retryable > 0
                ? '重试 AI 评卷（' + paper.ai_retryable + '）' : '启动 AI 评卷'}</button>}
            {paper.pending_count === 0 && !ended && <Link className="ghost-button admin-list-button" to={manage + '?state=submitted'}><ListActionIcon name="review" />阅卷</Link>}
-           {!ended && <button className="ghost-button admin-list-button" disabled={busy} onClick={() => setAudience({id:paper.id,publish:false})}><ListActionIcon name="people" />管理人员</button>}
+           <button className="ghost-button admin-list-button" disabled={busy}
+             onClick={() => setAudience({id:paper.id,publish:false,ended})}><ListActionIcon name="people" />管理人员</button>
          </>}
          <button className="ghost-button admin-list-button" disabled={busy} onClick={() => void copy(paper)}><ListActionIcon name="copy" />复制为新草稿</button>
          {!draft && !ended && <button className="ghost-button admin-list-button is-danger" disabled={busy} onClick={() => void end(paper)}><ListActionIcon name="stop" />结束考试</button>}
-         {draft && <button className="ghost-button admin-list-button is-danger" disabled={busy} onClick={() => void remove(paper)}><ListActionIcon name="delete" />删除草稿</button>}
+         {(draft || ended) && <button className="ghost-button admin-list-button is-danger"
+           disabled={busy || paper.has_records > 0} title={paper.has_records > 0 ? '已有考试记录，不能删除' : undefined}
+           onClick={() => void remove(paper)}><ListActionIcon name="delete" />{draft ? '删除草稿' : '删除试卷'}</button>}
        </div>}
      </td>
    </tr>
@@ -103,6 +123,6 @@ export function AdminExamPapersPage(){
  {!payload?.items.length&&<div className="paper-empty">当前分区没有符合条件的试卷</div>}
  <div className="pagination-bar"><button className="ghost-button" disabled={!payload||payload.page.pageNo<=1} onClick={()=>change({page:String((payload?.page.pageNo||1)-1)})}>上一页</button><span>第 {payload?.page.pageNo||1} / {payload?.page.totalPage||1} 页</span><button className="ghost-button" disabled={!payload||payload.page.pageNo>=payload.page.totalPage} onClick={()=>change({page:String((payload?.page.pageNo||1)+1)})}>下一页</button></div></>}
  </section>
- {audience&&<ExamAudienceDialog paperId={audience.id} publish={audience.publish} onClose={()=>setAudience(null)} onSaved={()=>{const published=audience.publish;setAudience(null);setMessage(published?'试卷已发布':'考试名单已保存');if(published)change({bucket:'active',page:'1'});setTick(v=>v+1);}}/>}
+ {audience&&<ExamAudienceDialog paperId={audience.id} publish={audience.publish} ended={audience.ended} onClose={()=>setAudience(null)} onSaved={()=>{const published=audience.publish;setAudience(null);setMessage(published?'试卷已发布':'考试名单已保存');if(published)change({bucket:'active',page:'1'});setTick(v=>v+1);}}/>}
  </div>;
 }

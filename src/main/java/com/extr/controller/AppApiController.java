@@ -1435,7 +1435,7 @@ public class AppApiController {
     }
 
     @RequestMapping(value = "/admin/exam-papers/{examPaperId}", method = RequestMethod.DELETE)
-    public @ResponseBody Object adminExamPaperDelete(@PathVariable int examPaperId) { return lifecycle.removeDraft(examPaperId); }
+    public @ResponseBody Object adminExamPaperDelete(@PathVariable int examPaperId) { return lifecycle.remove(examPaperId); }
 
     @RequestMapping(value = "/student/comment-list/{questionId}/{index}/{indexId}", method = RequestMethod.GET)
     public @ResponseBody Message studentCommentList(

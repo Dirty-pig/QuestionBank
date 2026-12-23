@@ -11,6 +11,10 @@ import org.springframework.http.HttpStatus;
 public class ExamLifecycleService {
  private final JdbcTemplate db;private final ExamOperationsService ops;private final ExamScoreService scores;
  private final GradingRecords grading;
+ private static final String HAS_EXAM_RECORDS = """
+         (exists(select 1 from et_user_exam_history h where h.exam_paper_id=p.id)
+         or exists(select 1 from et_exam_summary s where s.paper_id=p.id))
+         """;
  public ExamLifecycleService(JdbcTemplate db,ExamOperationsService ops,ExamScoreService scores,GradingRecords grading){
   this.db=db;this.ops=ops;this.scores=scores;this.grading=grading;
  }
@@ -36,6 +40,7 @@ public class ExamLifecycleService {
   String badge="case when p.status=0 then 'draft' when e.paper_id is not null or p.status=2 then 'manual_end' when c.closes_at<="+now+" then 'expired' when c.opens_at>"+now+" then 'scheduled' when c.closes_at is null then 'unbounded' else 'running' end";
   String order=bucket.equals("ended")?"coalesce(e.ended_at,c.closes_at,0) desc,p.id desc":"p.id desc";
   var items=db.queryForList("select p.id,p.name,p.duration,p.total_point,p.pass_point,p.paper_type,cast(p.status as signed) status,coalesce(nullif(u.truename,''),u.username,'未知用户') creator_name,c.opens_at,c.closes_at,e.ended_at,e.reason,"+badge+" badge,"
+          +"case when "+HAS_EXAM_RECORDS+" then 1 else 0 end has_records,"
           +"(select count(*) from et_ai_paper ai where ai.paper_id=p.id) ai_enabled,"
           +"(select count(*) from et_exam_summary s join et_ai_job j on j.kind='exam' and j.attempt_id=s.history_id "
           +"where s.paper_id=p.id and j.state in ('queued','running')) ai_active,"
@@ -104,10 +109,21 @@ public class ExamLifecycleService {
   scores.copy(paper,id);
   ops.audit(id,actor,"COPY_DRAFT","sourcePaper="+paper);return Map.of("result","success","generatedId",id);
  }
- @Transactional public Object removeDraft(int paper){
-  var rows=db.queryForList("select cast(status as signed) status from et_exam_paper where id=? for update",paper);check(!rows.isEmpty(),"试卷不存在");check(((Number)rows.get(0).get("status")).intValue()==0,"仅草稿允许删除，已发布考试请结束保留记录");
-  check(db.queryForObject("select count(*) from et_user_exam_history where exam_paper_id=?",Integer.class,paper)==0,"试卷已有考试记录，不能删除");
-  db.update("delete from et_exam_participant where paper_id=?",paper);db.update("delete from et_exam_audience where paper_id=?",paper);db.update("delete from et_exam_control where paper_id=?",paper);
+ @Transactional public Object remove(int paper){
+  var statuses=db.queryForList("select cast(status as signed) from et_exam_paper where id=? for update",Integer.class,paper);
+  check(!statuses.isEmpty(),"试卷不存在");
+  int status=statuses.get(0);
+  boolean ended=status==2 || (status==1 && Boolean.TRUE.equals(db.queryForObject("""
+          select exists(select 1 from et_exam_end where paper_id=?)
+            or exists(select 1 from et_exam_control where paper_id=? and closes_at<=?)
+          """,Boolean.class,paper,paper,System.currentTimeMillis())));
+  check(status==0 || ended,"请先结束考试，再删除试卷");
+  check(!Boolean.TRUE.equals(db.queryForObject("select "+HAS_EXAM_RECORDS+" from et_exam_paper p where p.id=?",
+          Boolean.class,paper)),"试卷已有考试记录，不能删除");
+  db.update("delete from et_exam_participant where paper_id=?",paper);
+  db.update("delete from et_exam_audience where paper_id=?",paper);
+  db.update("delete from et_exam_control where paper_id=?",paper);
+  db.update("delete from et_exam_end where paper_id=?",paper);
   db.update("delete from et_ai_paper where paper_id=?",paper);
   db.update("delete from et_exam_score_policy where paper_id=?",paper);db.update("delete from et_exam_paper where id=?",paper);return Map.of("result","success");
  }

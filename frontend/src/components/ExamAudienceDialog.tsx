@@ -5,7 +5,7 @@ import {fetchDepartments} from '../api';
 
 const rosterPageSize = 20;
 
-export function ExamAudienceDialog({paperId,publish,onClose,onSaved}:{paperId:number;publish:boolean;onClose:()=>void;onSaved:()=>void}) {
+export function ExamAudienceDialog({paperId,publish,ended=false,onClose,onSaved}:{paperId:number;publish:boolean;ended?:boolean;onClose:()=>void;onSaved:()=>void}) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [pickedPage,setPickedPage]=useState(1);
   const [payload,setPayload]=useState<Audience>();
@@ -65,8 +65,10 @@ export function ExamAudienceDialog({paperId,publish,onClose,onSaved}:{paperId:nu
   return <dialog ref={dialog} aria-labelledby="exam-audience-title" className="panel exam-audience-dialog" onCancel={event=>{event.preventDefault();if(!busy)onClose();}}>
     <div className="panel-heading audience-header"><h2 id="exam-audience-title">{publish?'选择考试成员并发布':'管理考试成员'}{payload?` · ${payload.name}`:''}</h2><button className="ghost-button" disabled={busy} onClick={onClose}>关闭</button></div>
     <div className="audience-body">
-    <p className="audience-intro">工程师阶段按账号注册时长自动计算，满14天、满自然月依次晋级。阶段用于批量选人，最终勾选名单决定考试资格。后续新加入或阶段发生变化的成员不会自动加入本场考试。</p>
-    {payload&&!payload.configured&&payload.status===1&&<p className="training-feedback">这是旧版开放范围试卷。保存后将仅对名单成员开放；已开始考试的成员已自动保留。</p>}
+    <p className="audience-intro">{ended
+      ? '本场考试已结束。调整名单仅用于人员管理，保留原答卷和成绩。'
+      : '工程师阶段按账号注册时长自动计算，满14天、满自然月依次晋级。阶段用于批量选人，最终勾选名单决定考试资格。后续新加入或阶段发生变化的成员不会自动加入本场考试。'}</p>
+    {!ended&&payload&&!payload.configured&&payload.status===1&&<p className="training-feedback">这是旧版开放范围试卷。保存后将仅对名单成员开放；已开始考试的成员已自动保留。</p>}
     {loading?<p className="exam-loading" role="status"><span className="exam-spinner" aria-hidden="true"/>正在加载名单...</p>:payload&&<>
       <div className="audience-columns"><section className="audience-available"><h3>添加考试成员</h3>
       <form className="audience-search" onSubmit={event=>{event.preventDefault();setQuery(search);setPage(1);}}>
