@@ -5,12 +5,12 @@ RUN cd frontend && npm ci
 COPY frontend frontend
 RUN cd frontend && npm run build:embedded
 
-FROM maven:3.9.14-eclipse-temurin-17 AS build
+FROM maven:3.9.9-eclipse-temurin-17 AS build
 WORKDIR /workspace
 COPY pom.xml .
 RUN mvn -q -DskipTests dependency:go-offline
 COPY src src
-COPY --from=frontend /workspace/src/main/resources/static/app src/main/resources/static/app
+COPY --from=frontend /workspace/src/main/resources/static/resources/app src/main/resources/static/resources/app
 RUN mvn -q -DskipTests package
 
 FROM eclipse-temurin:17-jre

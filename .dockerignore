@@ -1,4 +1,12 @@
 .git
+.env
+.env.*
 frontend/node_modules
+frontend/dist
 target
 data
+uploads
+webapps
+backups
+*.log
+src/main/resources/static/resources/app

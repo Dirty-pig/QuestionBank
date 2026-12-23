@@ -182,6 +182,10 @@
 		else 1 end removeable
 		from et_field a
 	</select>
+	<select id="getFieldByName" resultType="com.extr.domain.question.Field">
+		select field_id fieldId,field_name fieldName,memo,state from et_field
+		where field_name=#{fieldName} limit 1
+	</select>
 
 	<select id="getKnowledgePointByFieldId" resultType="com.extr.domain.question.KnowledgePoint">
 		select a.point_id pointId,a.point_name pointName,a.field_id
@@ -220,13 +224,20 @@
 	</select>
 
 	<select id="getQuestionList" resultType="com.extr.domain.question.Question">
-		select a.*,c.point_name pointName,d.field_name fieldName,e.name
+		select a.*,(select coalesce(nullif(trim(u.truename),''),u.username) from et_user u where u.id=a.creator) creatorName,d.field_name categoryL1,a.category_l2 categoryL2,a.category_l3 categoryL3,
+		a.author_name authorName,a.source_group sourceGroup,a.score_rule scoreRule,
+		c.point_name pointName,d.field_name fieldName,e.name
 		questionTypeName, examing_point examingPoint from et_question
 		a,et_question_2_point
 		b,et_knowledge_point
 		c,et_field d,et_question_type
 		e
 		<where>
+            <if test="filter.excludedIds != null and filter.excludedIds.size() > 0">
+                a.id not in
+                <foreach collection="filter.excludedIds" item="excludedId" open="(" separator="," close=")">#{excludedId}</foreach>
+                and
+            </if>
 			a.id=b.question_id and b.point_id=c.point_id and
 			c.field_id=d.field_id
 			and a.question_type_id=e.id
@@ -236,7 +247,16 @@
 			<if test="filter.knowledge != 0">
 				and c.point_id = #{filter.knowledge}
 			</if>
-			<if test="filter.questionType != 0">
+			<if test="filter.categoryL1 != null and filter.categoryL1 != ''">
+				and d.field_name = #{filter.categoryL1}
+			</if>
+			<if test="filter.categoryL2 != null and filter.categoryL2 != ''">
+				and a.category_l2 = #{filter.categoryL2}
+			</if>
+			<if test="filter.questionType == 1">
+				and a.question_type_id in (1,2)
+			</if>
+			<if test="filter.questionType != 0 and filter.questionType != 1">
 				and a.question_type_id = #{filter.questionType}
 			</if>
 			<if test="filter.answerStageId != 0">
@@ -250,11 +270,12 @@
 				and instr(a.name,#{filter.searchParam})&lt;&gt;0
 			</if>
 		</where>
-		order by a.last_modify desc
+		order by a.last_modify desc,a.id desc
 	</select>
 
 	<select id="getQuestionByQuestionId" resultType="com.extr.domain.question.Question">
-		select * from et_question
+		select *,category_l1 categoryL1,category_l2 categoryL2,category_l3 categoryL3,
+		author_name authorName,source_group sourceGroup,score_rule scoreRule from et_question
 		<where>
 			id = #{questionId}
 		</where>
@@ -282,11 +303,18 @@
 		useGeneratedKeys="true" keyProperty="id">
 		insert into et_question
 		(name,content,question_type_id,create_time,creator,
-		answer,analysis,reference,examing_point,keyword,points,difficulty)
+		answer,analysis,reference,examing_point,keyword,points,difficulty,
+		category_l1,category_l2,category_l3,author_name,source_group,score_rule)
 		values
 		(#{name},#{content},#{question_type_id},#{create_time},#{creator},
-		#{answer},#{analysis},#{referenceName},#{examingPoint},#{keyword},#{points},#{difficulty})
+		#{answer},#{analysis},#{referenceName},#{examingPoint},#{keyword},#{points},#{difficulty},
+		#{categoryL1},#{categoryL2},#{categoryL3},#{authorName},#{sourceGroup},#{scoreRule})
 	</insert>
+
+	<update id="updateQuestionArmCategories" parameterType="com.extr.domain.question.Question">
+		update et_question set category_l1=#{categoryL1},category_l2=#{categoryL2},
+		category_l3=#{categoryL3} where id=#{id}
+	</update>
 
 	<delete id="deleteQuestionByQuestionId">
 		delete from et_question where id=#{questionId}
@@ -454,4 +482,111 @@
 		</foreach>
 		group by a.stage_id,a.stage_name,c.question_type_id,d.`name`
 	</select>
+    <select id="countDashboardQuestions" resultType="int">
+        select count(distinct q.id) from et_question q
+        join et_question_2_point p on p.question_id=q.id
+        join et_question_type t on t.id=q.question_type_id
+        where p.point_id in
+        <foreach collection="pointIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
+    <select id="getDashboardWrongQuestionIds" timeout="5" resultType="int">
+        select distinct q.id from et_question q
+        join et_question_2_point p on p.question_id=q.id
+        join et_question_type t on t.id=q.question_type_id
+        where p.point_id in
+        <foreach collection="pointIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        and (
+        <foreach collection="questions" item="item" separator=" or ">
+            (q.id=#{item.questionId} and p.point_id=#{item.pointId})
+        </foreach>
+        )
+    </select>
+    <select id="getWrongQuestionPage" timeout="5" resultType="com.extr.controller.domain.WrongQuestionItem">
+        select q.id questionId,substring(q.name,1,180) title,k.point_id pointId,k.point_name pointName,
+               q.question_type_id typeId,t.name typeName
+        from et_question q join et_question_2_point p on p.question_id=q.id
+        join et_knowledge_point k on k.point_id=p.point_id
+        join et_question_type t on t.id=q.question_type_id
+        where (
+        <foreach collection="questions" item="item" separator=" or ">
+            (q.id=#{item.questionId} and p.point_id=#{item.pointId})
+        </foreach>)
+        <if test="typeId == 1">and q.question_type_id in (1,2)</if>
+        <if test="typeId != 0 and typeId != 1">and q.question_type_id=#{typeId}</if>
+        group by q.id,q.name,k.point_id,k.point_name,q.question_type_id,t.name
+        order by q.id limit #{limit}
+    </select>
+    <sql id="practiceStageFilter">
+        <if test="stageId != 0">
+            and exists (
+                select 1 from et_question_2_answer_stage membership
+                join et_answer_stage stage on stage.stage_id=membership.stage_id and stage.state=1
+                where membership.question_id=q.id and membership.stage_id=#{stageId}
+            )
+        </if>
+    </sql>
+    <select id="countTrainingQuestionsByPointName" timeout="5" resultType="com.extr.controller.domain.QuestionImproveResult">
+        select k.point_name questionPointName, q.question_type_id questionTypeId, t.name questionTypeName,
+               count(distinct q.id) amount
+        from et_question_2_point p
+        join et_knowledge_point k on k.point_id=p.point_id
+        join et_question q on q.id=p.question_id
+        join et_question_type t on t.id=q.question_type_id
+        where p.point_id in
+        <foreach collection="pointIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        <include refid="practiceStageFilter"/>
+        group by k.point_name, q.question_type_id, t.name
+        order by k.point_name, q.question_type_id
+    </select>
+    <select id="getPracticeTrainingPage" timeout="5" resultType="com.extr.controller.domain.WrongQuestionItem">
+        select q.id questionId,substring(q.name,1,180) title,k.point_id pointId,k.point_name pointName,
+               q.question_type_id typeId,t.name typeName
+        from (select p.question_id,min(p.point_id) point_id from et_question_2_point p
+              where p.point_id in
+              <foreach collection="pointIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+              and p.question_id &gt; #{after}
+              <if test="selected != null">and p.question_id in
+                <foreach collection="selected" item="id" open="(" close=")" separator=",">#{id}</foreach>
+              </if>
+              group by p.question_id) scope
+        join et_question q on q.id=scope.question_id
+        join et_knowledge_point k on k.point_id=scope.point_id
+        join et_question_type t on t.id=q.question_type_id
+        <where>
+            <if test="typeId == 1">and q.question_type_id in (1,2)</if>
+            <if test="typeId != 0 and typeId != 1">and q.question_type_id=#{typeId}</if>
+            <include refid="practiceStageFilter"/>
+        </where>
+        order by q.id limit #{limit}
+    </select>
+    <select id="getValidatedTrainingQuestions" timeout="5" resultType="com.extr.controller.domain.QuestionQueryResult">
+        select q.id questionId,q.content,q.answer,q.analysis,q.question_type_id questionTypeId,
+               q.reference referenceName,q.examing_point examingPoint,q.points questionPoint,
+               k.point_id knowledgePointId,k.point_name pointName,f.field_name fieldName
+        from et_question q join (select distinct question_id,point_id from et_question_2_point
+            where <foreach collection="items" item="item" open="(" close=")" separator=" or ">
+              (question_id=#{item.questionId} and point_id=#{item.pointId})
+            </foreach>
+        ) p on p.question_id=q.id
+        join et_knowledge_point k on k.point_id=p.point_id join et_field f on f.field_id=k.field_id
+        where (
+        <foreach collection="items" item="item" separator=" or ">
+            (q.id=#{item.questionId} and p.point_id=#{item.pointId})
+        </foreach>)
+        order by q.id
+    </select>
+    <select id="getScopedLegacyQuestions" timeout="5" resultType="com.extr.controller.domain.QuestionQueryResult">
+        select q.id questionId,q.content,q.answer,q.analysis,q.question_type_id questionTypeId,
+               q.reference referenceName,q.examing_point examingPoint,q.points questionPoint,
+               k.point_id knowledgePointId,k.point_name pointName,f.field_name fieldName
+        from et_question q join (select p.question_id,min(p.point_id) point_id from et_question_2_point p
+          where p.point_id in <foreach collection="pointIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+          group by p.question_id) p on p.question_id=q.id
+        join et_knowledge_point k on k.point_id=p.point_id join et_field f on f.field_id=k.field_id
+        where 1=1
+        <if test="typeId == 1">and q.question_type_id in (1,2)</if>
+        <if test="typeId != 0 and typeId != 1">and q.question_type_id=#{typeId}</if>
+        <if test="stageId != 0">and exists(select 1 from et_question_2_answer_stage a where a.question_id=q.id and a.stage_id=#{stageId})</if>
+        order by q.id limit 200
+    </select>
 </mapper>

@@ -1,10 +1,12 @@
+import { DepartmentSelect } from '../components/DepartmentSelect';
+import { displayAccount } from '../identity';
 import { FormEvent, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { fetchStudentSetting, updateStudentSetting } from '../api';
 import type { UserProfile } from '../types';
 
 export function StudentSettingPage() {
-  const navigate = useNavigate();
+  const [loadKey, setLoadKey] = useState(0);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -15,6 +17,7 @@ export function StudentSettingPage() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    setError('');
     void fetchStudentSetting()
       .then((payload) => {
         setUser(payload.user);
@@ -26,7 +29,7 @@ export function StudentSettingPage() {
       .catch((requestError) => {
         setError(requestError instanceof Error ? requestError.message : '加载失败');
       });
-  }, []);
+  }, [loadKey]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -44,7 +47,6 @@ export function StudentSettingPage() {
       });
       if (response.result === 'success') {
         setMessage('资料已更新');
-        navigate('/student/user-center');
       } else {
         setError(response.messageInfo || response.result || '更新失败');
       }
@@ -55,10 +57,8 @@ export function StudentSettingPage() {
     }
   };
 
-  if (error) {
-    return <div className="error-banner">{error}</div>;
-  }
   if (!user) {
+    if (error) return <section className="panel"><div className="error-banner" role="alert">{error}</div><button className="ghost-button" onClick={() => setLoadKey(value => value + 1)}>重新加载</button></section>;
     return <div className="page-state">正在加载个人设置...</div>;
   }
 
@@ -67,7 +67,7 @@ export function StudentSettingPage() {
       <section className="panel">
         <div className="panel-heading">
           <h2>个人设置</h2>
-          <span>沿用老系统的基础资料更新逻辑</span>
+          <span>维护个人资料与联系方式</span>
         </div>
         <div className="secondary-actions" style={{ marginBottom: 16 }}>
           <Link className="ghost-button" to="/student/change-password">
@@ -77,7 +77,7 @@ export function StudentSettingPage() {
         <form className="filter-grid" onSubmit={handleSubmit}>
           <label>
             账号
-            <input value={user.username} disabled />
+            <input value={displayAccount(user.username)} disabled />
           </label>
           <label>
             邮箱
@@ -92,18 +92,19 @@ export function StudentSettingPage() {
             <input value={truename} onChange={(event) => setTruename(event.target.value)} />
           </label>
           <label>
-            部门
-            <input value={department} onChange={(event) => setDepartment(event.target.value)} />
+            部门小组
+            <DepartmentSelect value={department} onChange={setDepartment} />
           </label>
           <label>
             题库权限
-            <input value={user.fieldName || '全部题库'} disabled />
+            <input value={user.fieldName || '暂无题库权限'} disabled />
           </label>
           <button className="primary-button" type="submit" disabled={saving}>
             {saving ? '保存中...' : '保存修改'}
           </button>
         </form>
-        {message ? <div className="status-note" style={{ marginTop: 12 }}>{message}</div> : null}
+        {error ? <div className="error-banner" role="alert" style={{ marginTop: 12 }}>{error}</div> : null}
+        {message ? <div className="status-note" role="status" style={{ marginTop: 12 }}>{message}</div> : null}
       </section>
     </div>
   );
