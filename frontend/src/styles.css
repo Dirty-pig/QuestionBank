@@ -2122,34 +2122,15 @@ select {
 .member-state.is-locked { background:rgb(var(--brand-rgb) / 8%); color:var(--brand); }
 .audience-footer { display:flex; flex-shrink:0; align-items:center; flex-wrap:wrap; justify-content:flex-end; gap:12px; padding:12px clamp(14px,2vw,28px); border-top:1px solid #e4e9ef; background:#fff; }
 .audience-footer>strong { margin-right:auto; color:#344054; }.audience-empty { text-align:center; padding:28px 10px; }
-.exam-papers-page .data-table td:last-child>.primary-button,.exam-papers-page .data-table td:last-child>.ghost-button { display:inline-flex; margin:5px 8px 5px 0; }
 @keyframes exam-spin { to { transform:rotate(360deg); } }
 @keyframes exam-reveal { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
 @media(max-width:1000px) { .audience-columns {grid-template-columns:1fr;} .exam-time-form {grid-template-columns:1fr;} .exam-time-form>.primary-button{justify-self:start;} }
 @media(prefers-reduced-motion:reduce) { .exam-management *,.exam-audience-dialog,.exam-audience-dialog * { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }
-.paper-library-header .panel-heading p {margin:10px 0 0;color:#748095;line-height:1.7;}
-.paper-sections {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:26px 0;}
-.paper-sections>button {appearance:none;text-align:left;background:#f8fafc;border:1px solid #e4e9f0;border-radius:16px;padding:21px 22px;cursor:pointer;color:#344054;transition:background .18s,transform .18s,border-color .18s;}
-.paper-sections>button:hover {transform:translateY(-2px);border-color:rgb(var(--brand-rgb) / 45%);}
-.paper-sections>button.is-active {background:rgb(var(--brand-rgb) / 8%);border-color:var(--brand);box-shadow:0 5px 18px rgb(var(--brand-rgb) / 6%);}
-.paper-sections>button span {display:flex;justify-content:space-between;gap:12px;font-size:18px;font-weight:600;}
-.paper-sections>button b {background:#fff;border-radius:8px;padding:2px 10px;color:var(--brand);}
-.paper-sections>button small {display:block;margin-top:12px;color:#748095;font-size:13px;}
-.paper-library-filters {display:flex;align-items:end;gap:16px;flex-wrap:wrap;padding-top:20px;border-top:1px solid #edf0f4;}
-.paper-library-filters label {display:flex;flex-direction:column;gap:9px;color:#66758a;font-size:14px;}
-.paper-library-filters label:first-child {flex:1 1 250px;max-width:420px;}
-.paper-library-filters input,.paper-library-filters select {border:1px solid #dce2e9;border-radius:11px;padding:12px 14px;min-height:46px;background:#fff;color:#263448;font:inherit;}
-.paper-library-filters select {min-width:180px;}.paper-library-filters button {min-height:46px;}
 .paper-ai-state { display:block; color:var(--success); margin-top:6px; font-size:12px; white-space:nowrap; }
 .paper-row-actions {display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:240px;max-width:460px;}
 .paper-row-actions .primary-button,.paper-row-actions .ghost-button {white-space:nowrap;display:inline-flex;padding:10px 14px;min-height:40px;}
 .paper-state {display:inline-block;padding:6px 10px;border-radius:8px;background:#edf5fc;color:#386585;font-size:13px;white-space:nowrap;}
 .paper-state.state-running {background:#e9f7ee;color:#34754b;}.paper-state.state-expired,.paper-state.state-manual_end {background:#eff1f5;color:#788295;}.paper-state.state-draft {background:rgb(var(--brand-rgb) / 10%);color:var(--brand);}
-.paper-pending {display:block;color:var(--brand);font-size:12px;margin-top:10px;}
-.paper-empty {padding:48px 20px;text-align:center;color:#7b8798;}
-@media(max-width:760px){.paper-sections{gap:8px;}.paper-sections>button{padding:14px 10px;}.paper-sections>button span{font-size:15px;}.paper-sections>button small{font-size:11px;}}
-@media(max-width:1030px){.paper-sections{grid-template-columns:repeat(2,minmax(0,1fr));}}
-@media(prefers-reduced-motion:reduce){.paper-sections>button{transition:none;}}
 
 .category-access-dialog {width:min(660px,calc(100vw - 64px));max-height:80vh;border:1px solid var(--line,#e1e5eb);border-radius:24px;padding:28px;color:inherit;background:#fff;box-shadow:0 24px 80px #14233d30;overflow:auto;animation:category-access-enter .2s ease-out;}
 .category-access-dialog::backdrop {background:#15263d65;}
