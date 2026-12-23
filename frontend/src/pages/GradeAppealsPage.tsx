@@ -37,7 +37,7 @@ export function GradeAppealsPage() {
 
   if (selected != null) return <Review key={selected} id={selected} onClose={saved => {
     setSelected(undefined);
-    setMessage(saved ? '复核结果已保存，成员可在原答卷查看。' : '');
+    setMessage(saved === 'retry' ? '该卷未完成的题目已重新排队。' : saved ? '复核结果已保存，成员可在原答卷查看。' : '');
     setRevision(value => value + 1);
   }} />;
 
@@ -76,7 +76,7 @@ export function GradeAppealsPage() {
   </div>;
 }
 
-function Review({id,onClose}: {id: number; onClose: (saved: boolean) => void}) {
+function Review({id,onClose}: {id: number; onClose: (saved: boolean | 'retry') => void}) {
   const [data, setData] = useState<Detail>();
   const [score, setScore] = useState('');
   const [reply, setReply] = useState('');
@@ -92,6 +92,18 @@ function Review({id,onClose}: {id: number; onClose: (saved: boolean) => void}) {
     }).catch(e => { if (!abort.signal.aborted) setError(e.message); });
     return () => abort.abort();
   }, [id]);
+
+  async function retry() {
+    if (busy || !window.confirm('重新评阅这份自考中尚未复核的题目？已复核分数将保留，未保存的输入将丢弃。')) return;
+    setBusy(true);
+    try {
+      await assessmentMutation(api + '/' + id + '/retry', 'POST');
+      onClose('retry');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '重新排队失败');
+      setBusy(false);
+    }
+  }
 
   async function save() {
     if (!data || !score || busy) return;
@@ -116,6 +128,8 @@ function Review({id,onClose}: {id: number; onClose: (saved: boolean) => void}) {
       {!data && !error && <p role="status">正在读取答卷…</p>}
       {t && <><h3>{t.name} · {t.title}</h3>
         <p className="grading-note"><b>{t.manual ? '人工复核' : '申诉理由'}：</b>{t.note}</p>
+        {t.manual && t.reviewedAt == null && <button type="button" disabled={busy}
+          className="ghost-button" onClick={() => void retry()}>重新加入 AI 评卷队列</button>}
         {t.reviewedAt != null && <p className="grading-note">处理结果：{t.score != null && t.score + ' 分 · '}{t.reply}</p>}
       </>}
       {q && data && <article className="exam-review-card">

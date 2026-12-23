@@ -19,8 +19,10 @@ import static com.extr.service.SelfAssessmentService.require;
 @Service
 public class GradingWorkflow {
     public record Sheet(int user, int paper, int version, List<QuestionQueryResult> questions,
-                        Map<Integer,AnswerSheetItem> answers, Map<Integer,BigDecimal> scores) {}
-    public record Job(String kind, int id, int tries) {}
+                        Map<Integer,AnswerSheetItem> answers, Map<Integer,BigDecimal> scores, boolean regrade) {}
+    public record Job(String kind, int id, int tries, long claimedAt) {}
+    private static final int MAX_ATTEMPTS = 3;
+    private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger(GradingWorkflow.class);
     public record Decision(int version, BigDecimal score, String reply) {}
     public record Ticket(int id, String kind, int attemptId, int questionId, int userId, String name, String title,
                          String note, BigDecimal original, boolean manual, long createdAt, Long reviewedAt,
@@ -50,8 +52,8 @@ public class GradingWorkflow {
         var jobs = db.query("""
                 select kind,attempt_id,tries from et_ai_job
                 where (state='queued' and updated_at<=?) or (state='running' and updated_at<?)
-                order by updated_at limit 1 for update
-                """,(rs,i)->new Job(rs.getString(1),rs.getInt(2),rs.getInt(3)+1),now,now-900_000L);
+                order by updated_at,kind,attempt_id limit 1 for update
+                """,(rs,i)->new Job(rs.getString(1),rs.getInt(2),rs.getInt(3)+1,now),now,now-900_000L);
         if (jobs.isEmpty()) return null;
         Job job = jobs.get(0);
         db.update("update et_ai_job set state='running',updated_at=?,tries=? where kind=? and attempt_id=?",
@@ -87,7 +89,7 @@ public class GradingWorkflow {
             var versions = db.queryForList("select version from et_exam_summary where history_id=?",Integer.class,id);
             Map<Integer,BigDecimal> scores = new HashMap<>();
             report.questions().forEach((key,value)->scores.put(key,value.earned()));
-            return new Sheet(history.getUserId(),paper,versions.isEmpty()?0:versions.get(0),questions,answers,scores);
+            return new Sheet(history.getUserId(),paper,versions.isEmpty()?0:versions.get(0),questions,answers,scores,"complete".equals(report.status()));
         }
         require("self".equals(kind),HttpStatus.BAD_REQUEST,"答卷类型无效");
         var stored = owner==null ? self.submitted(id) : self.owned(owner,id);
@@ -110,39 +112,83 @@ public class GradingWorkflow {
             scores.put(qid,stored.attempt().earnedPoints()==null?null:score);
         }
         int user = db.queryForObject("select user_id from et_self_assessment_attempt where id=?",Integer.class,id);
-        return new Sheet(user,0,stored.revision(),paper,answers,scores);
+        return new Sheet(user,0,stored.revision(),paper,answers,scores,false);
+    }
+
+    List<QuestionQueryResult> outstanding(Job job, Sheet sheet) {
+        if(sheet.regrade()) return sheet.questions();
+        var saved=records.feedback(job.kind(),job.id()).grades();
+        return sheet.questions().stream().filter(q -> !saved.containsKey(q.getQuestionId())).toList();
+    }
+
+    private int transition(Job job,String state,long next) {
+        return db.update("""
+                update et_ai_job set state=?,updated_at=?
+                where kind=? and attempt_id=? and state='running' and tries=? and updated_at=?
+                """,state,next,job.kind(),job.id(),job.tries(),job.claimedAt());
+    }
+
+    boolean retry(Job job) {
+        long delay=job.tries()==1 ? 15000 : 45000;
+        return transition(job,"queued",System.currentTimeMillis()+delay)==1;
+    }
+
+    public void failed(Job job) {
+        if(job.tries()<MAX_ATTEMPTS) {
+            retry(job);
+            return;
+        }
+        // Even a failure during loading or settlement must leave a published result intact.
+        boolean published="exam".equals(job.kind()) && db.queryForObject(
+                "select count(*) from et_exam_summary where history_id=? and grade_status='complete'",
+                Integer.class,job.id())>0;
+        transition(job,published?"retry_failed":"review",System.currentTimeMillis());
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public void finish(Job job, Sheet sheet, Map<Integer,Grade> result) {
+        accept(job,sheet,result,false);
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void accept(Job job, Sheet sheet, Map<Integer,Grade> result, boolean allowRetry) {
         lock(job.kind(),job.id());
-        int changed = db.update("""
-                update et_ai_job set state='review' where kind=? and attempt_id=? and state='running' and tries=?
-                """,job.kind(),job.id(),job.tries());
-        if (changed==0) return; // A teacher saved marks, returned the sheet or another worker reclaimed the lease.
-        Map<Integer,Grade> grades = new LinkedHashMap<>();
-        for (var q : sheet.questions()) {
-            if (q.getQuestionTypeId()<4) continue;
+        Map<Integer,Grade> grades=new LinkedHashMap<>();
+        var old=records.feedback(job.kind(),job.id());
+        List<Integer> missing=new ArrayList<>();
+        for (var q:sheet.questions()) {
+            if(q.getQuestionTypeId()<4) continue;
             int qid=q.getQuestionId();
-            var grade=result.getOrDefault(qid,new Grade(null,"AI 未能完成评分，已转人工复核。"));
-            grades.put(qid,grade);
-            if ("self".equals(job.kind()) && grade.score()==null)
-                insertTicket(job.kind(),job.id(),sheet.user(),qid,true,null,grade.reason());
+            Grade grade=result.get(qid);
+            if(grade==null && !sheet.regrade()) grade=old.grades().get(qid);
+            if(grade==null) missing.add(qid);
+            else grades.put(qid,grade);
         }
+        if(!missing.isEmpty() && allowRetry && job.tries()<MAX_ATTEMPTS) {
+            if(!retry(job)) return;
+            if(!sheet.regrade()) records.record(job.kind(),job.id(),grades);
+            LOG.warn("AI retry job={} pending={}",job,missing.size());
+            return;
+        }
+        missing.forEach(qid->grades.put(qid,new Grade(null,"AI 暂未完成本题评分，可重新排队或人工复核。")));
+        boolean unfinished=grades.values().stream().anyMatch(g->g.score()==null);
+        // Preserve the previous official grade and reasons until the entire replacement is valid.
+        if(sheet.regrade() && unfinished) {
+            transition(job,"retry_failed",System.currentTimeMillis());
+            return;
+        }
+        if(transition(job,"review",System.currentTimeMillis())==0) return;
         records.record(job.kind(),job.id(),grades);
         if ("self".equals(job.kind())) {
+            grades.forEach((qid,g)->{
+                if(g.score()==null) insertTicket("self",job.id(),sheet.user(),qid,true,null,g.reason());
+            });
             self.settle(job.id());
-        } else if (grades.values().stream().allMatch(g->g.score()!=null)) {
+        } else if (!unfinished) {
             Map<String,String> scores = new LinkedHashMap<>();
             grades.forEach((id,g)->scores.put(id.toString(),g.score().toPlainString()));
             exams.review(sheet.paper(),job.id(),new MemberExamService.GradeRequest(IntNode.valueOf(sheet.version()),scores,List.of()),0);
         }
-    }
-
-    void retry(Job job) {
-        db.update("""
-                update et_ai_job set state='queued',updated_at=? where kind=? and attempt_id=? and state='running' and tries=?
-                """,System.currentTimeMillis()+15000,job.kind(),job.id(),job.tries());
     }
 
     private void insertTicket(String kind,int id,int user,int qid,boolean manual,BigDecimal original,String note) {
@@ -161,6 +207,7 @@ public class GradingWorkflow {
         require(score!=null,HttpStatus.CONFLICT,"本题暂无可申诉的分数");
         var existing=records.feedback(kind,id).appeals().get(qid);
         require(existing==null || existing.manual(),HttpStatus.CONFLICT,"本题已提交申诉");
+        if("exam".equals(kind)) records.stopExam(id,"complete");
         insertTicket(kind,id,sheet.user(),qid,false,score,note.trim());
     }
 
@@ -211,6 +258,16 @@ public class GradingWorkflow {
     private QuestionQueryResult question(Sheet sheet,int id) {
         return sheet.questions().stream().filter(q->q.getQuestionId()==id).findFirst()
                 .orElseThrow(()->new org.springframework.web.server.ResponseStatusException(HttpStatus.CONFLICT,"未找到原题"));
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void retryManual(int id) {
+        var first=ticket(id);
+        require(first.manual() && "self".equals(first.kind()),HttpStatus.CONFLICT,"成员申诉须人工处理");
+        lock("self",first.attemptId());
+        var current=ticket(id);
+        require(current.reviewedAt()==null,HttpStatus.CONFLICT,"该题已复核");
+        records.requeue("self",first.attemptId());
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)

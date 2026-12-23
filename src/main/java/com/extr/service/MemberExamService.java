@@ -580,6 +580,7 @@ public class MemberExamService {
         Map<String,Object> result = new LinkedHashMap<>();
         result.put("historyId", id);
         result.put("feedback", grading.feedback("exam",id));
+        result.put("canRequeue",grading.canRequeue(paper,id));
         result.put("version", versions.isEmpty() ? 0 : versions.get(0).get("version"));
         result.put("questions", questions);
         result.put("answers", answers);

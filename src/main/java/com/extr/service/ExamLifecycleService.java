@@ -10,7 +10,10 @@ import org.springframework.http.HttpStatus;
 @Service
 public class ExamLifecycleService {
  private final JdbcTemplate db;private final ExamOperationsService ops;private final ExamScoreService scores;
- public ExamLifecycleService(JdbcTemplate db,ExamOperationsService ops,ExamScoreService scores){this.db=db;this.ops=ops;this.scores=scores;}
+ private final GradingRecords grading;
+ public ExamLifecycleService(JdbcTemplate db,ExamOperationsService ops,ExamScoreService scores,GradingRecords grading){
+  this.db=db;this.ops=ops;this.scores=scores;this.grading=grading;
+ }
  private void check(boolean value,String message){if(!value)throw new ResponseStatusException(HttpStatus.CONFLICT,message);}
  public Map<String,Object> list(String bucket,int type,String search,int page,int size){
   check(List.of("active","ended","draft","review").contains(bucket)&&type>=0&&type<=3&&search.length()<=100&&page>0&&page<=100000&&size>0&&size<=100,"试卷筛选参数无效");
@@ -36,6 +39,8 @@ public class ExamLifecycleService {
           +"(select count(*) from et_ai_paper ai where ai.paper_id=p.id) ai_enabled,"
           +"(select count(*) from et_exam_summary s join et_ai_job j on j.kind='exam' and j.attempt_id=s.history_id "
           +"where s.paper_id=p.id and j.state in ('queued','running')) ai_active,"
+          +"(select count(*) from et_exam_summary s join et_ai_job j on j.kind='exam' and j.attempt_id=s.history_id "
+          +"where s.paper_id=p.id and "+GradingRecords.RETRYABLE+") ai_retryable,"
           +"(select count(*) from et_exam_summary s where s.paper_id=p.id and s.grade_status='pending') pending_count"+from.replace(" where 1=1"," left join et_user u on u.id=p.creator where 1=1")+" order by "+order+" limit ? offset ?",args.toArray());
   return Map.of("items",items,"counts",counts,"bucket",bucket,"page",Map.of("pageNo",page,"pageSize",size,"totalRecord",total,"totalPage",last),"serverNow",now);
  }
@@ -60,8 +65,25 @@ public class ExamLifecycleService {
             and not exists (select 1 from et_exam_mark m where m.history_id=s.history_id)
             and not exists (select 1 from et_grade_appeal a where a.kind='exam' and a.attempt_id=s.history_id)
           """,System.currentTimeMillis(),paper);
+  var retries=db.queryForList("""
+          select s.history_id from et_exam_summary s join et_ai_job j on j.kind='exam' and j.attempt_id=s.history_id
+          where s.paper_id=? and
+          """+GradingRecords.RETRYABLE+" order by s.history_id",Integer.class,paper);
+  for(int id:retries) grading.requeue("exam",id);
+  queued+=retries.size();
   if(!enabled || queued>0) ops.audit(paper,actor,"START_AI_GRADE","queued="+queued);
   return Map.of("result","success","queued",queued);
+ }
+
+ @Transactional
+ public Map<String,Object> regrade(int paper,int history,int version,int actor) {
+  db.queryForList("select id from et_exam_paper where id=? for update",paper);
+  check(grading.canRequeue(paper,history),"答卷已在评分、已退回或含人工处理记录，不能重评");
+  check(db.queryForObject("select version from et_exam_summary where history_id=?",Integer.class,history)==version,
+          "评分已更新，请重新打开答卷");
+  grading.requeue("exam",history);
+  ops.audit(paper,actor,"REQUEUE_AI","history="+history+",version="+version);
+  return Map.of("result","success","queued",1);
  }
 
  @Transactional public Object end(int paper,String reason,int actor){

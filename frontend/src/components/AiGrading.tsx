@@ -4,7 +4,9 @@ import './AiGrading.css';
 
 export type Grade = { score: number | null; reason: string };
 export interface Feedback {
-  state: null | 'queued' | 'running' | 'review' | 'complete' | 'cancelled';
+  state: null | 'queued' | 'running' | 'review' | 'complete' | 'cancelled' | 'retry_failed';
+  ahead: number;
+  attempts: number;
   grades: Record<number, Grade>;
   appeals: Record<number, {
     id: number; original: number | null; note: string; score: number | null; reply: string | null; manual: boolean;
@@ -48,8 +50,13 @@ export function useGradeRefresh(active: boolean, refresh: (signal: AbortSignal) 
 export function GradingStatus({ feedback }: { feedback?: Feedback | null }) {
   if (gradingActive(feedback)) return <div className="grading-status" role="status">
     <span className="grading-spinner" aria-hidden="true" />
-    <strong>{feedback?.state === 'queued' ? '等待 AI 评分' : '正在 AI 评分'}</strong>
+    <strong>{feedback?.state === 'queued'
+      ? (feedback.attempts ? '等待自动重试' : '等待 AI 评分') + (feedback.ahead ? ' · 前方 ' + feedback.ahead + ' 份' : '')
+      : '正在 AI 评分' + (feedback && feedback.attempts > 1 ? ' · 第 ' + feedback.attempts + ' 次尝试' : '')}</strong>
     <span>出分后自动更新，离开页面不影响评分。</span>
+  </div>;
+  if (feedback?.state === 'retry_failed') return <div className="grading-status" role="status">
+    本次 AI 重评未完成，已保留原成绩和评分依据。
   </div>;
   return feedback?.state === 'review' ? <div className="grading-status" role="status">
     部分题目需人工复核，复核后可查看最终成绩。

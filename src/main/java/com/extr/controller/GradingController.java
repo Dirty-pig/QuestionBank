@@ -32,6 +32,12 @@ public class GradingController {
     @GetMapping("/admin/grade-appeals/{id}")
     public Map<String,Object> detail(@PathVariable int id) { return workflow.detail(id); }
 
+    @PostMapping("/admin/grade-appeals/{id}/retry")
+    public Map<String,String> retry(@PathVariable int id) {
+        workflow.retryManual(id);
+        return Map.of("result","success");
+    }
+
     @PutMapping("/admin/grade-appeals/{id}")
     public Map<String,String> resolve(@PathVariable int id,@RequestBody Decision decision,@AuthenticationPrincipal UserInfo user) {
         workflow.resolve(id,decision,user.getUserid());

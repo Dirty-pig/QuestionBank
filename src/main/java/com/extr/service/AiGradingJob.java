@@ -34,17 +34,18 @@ public class AiGradingJob {
     private void runOne() {
         var job=workflow.claim();
         if (job==null) return;
-        var sheet=workflow.load(job.kind(),job.id(),null);
         try {
-            var grades=grader.grade(sheet.questions(),sheet.answers());
-            workflow.finish(job,sheet,grades);
+            var sheet=workflow.load(job.kind(),job.id(),null);
+            var grades=grader.configured()
+                    ? grader.grade(job,workflow.outstanding(job,sheet),sheet.answers())
+                    : Map.<Integer,GradingRecords.Grade>of();
+            workflow.accept(job,sheet,grades,grader.configured());
         } catch (InterruptedException interrupted) {
             workflow.retry(job);
             Thread.currentThread().interrupt();
-        } catch (Exception ex) {
-            warn(ex);
-            if (job.tries()<2 && grader.configured()) workflow.retry(job);
-            else workflow.finish(job,sheet,Map.of());
+        } catch (RuntimeException ex) {
+            org.slf4j.LoggerFactory.getLogger(getClass()).warn("AI worker failed job={} error={}",job,ex.getClass().getSimpleName());
+            workflow.failed(job);
         }
     }
 

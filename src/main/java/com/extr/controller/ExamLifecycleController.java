@@ -12,6 +12,11 @@ public class ExamLifecycleController {
  public Object startAiGrading(@PathVariable int id, @AuthenticationPrincipal UserInfo user) {
   return service.startAiGrading(id,user.getUserid());
  }
+ @PostMapping("/{id}/ai-grading/{history}")
+ public Object regrade(@PathVariable int id,@PathVariable int history,@RequestParam int version,
+                       @AuthenticationPrincipal UserInfo user) {
+  return service.regrade(id,history,version,user.getUserid());
+ }
  public record EndRequest(String reason){}
  @PostMapping("/{id}/end") public Object end(@PathVariable int id,@RequestBody EndRequest input,@AuthenticationPrincipal UserInfo user){return service.end(id,input.reason(),user.getUserid());}
  @PostMapping("/{id}/copy") public Object copy(@PathVariable int id,@AuthenticationPrincipal UserInfo user){return service.copy(id,user.getUserid());}

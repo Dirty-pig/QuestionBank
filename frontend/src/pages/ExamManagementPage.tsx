@@ -6,11 +6,13 @@ type Row={id:number;version:number|null;returned_id:number|null;name:string;user
 type Data={paper?:{canReturn:boolean;name:string;total_point:number;pass_point:number;duration:number;scaledScore?:boolean;initialPassPercent?:number};items:Row[];total:number;stats:Array<{state:string;amount:number}>;pending:number;config:{opens_at:number|null;closes_at:number|null;version:number}};
 type ReviewMark = { question_id: number; score: number };
 type ReviewDraftMark = { question_id: number; score: number | null; saved_at: number };
-import { GradeReason, GradingStatus, type Feedback } from '../components/AiGrading';
+import { assessmentMutation } from '../api';
+import { GradeReason, GradingStatus, gradingActive, useGradeRefresh, type Feedback } from '../components/AiGrading';
 
 export type ReviewQuestion = { questionId: number; questionTypeId: number; questionPoint: number; content: string; answer: string; analysis?: string };
 type ReviewAnswer = {
   feedback?: Feedback;
+  canRequeue: boolean;
   historyId: number;
   version: number;
   questions: ReviewQuestion[];
@@ -112,6 +114,7 @@ export function ExamManagementPage(){
  useEffect(() => { setReturnRow(undefined); }, [id]);
  const [answer,setAnswer]=useState<ReviewAnswer>(),[scores,setScores]=useState<Record<number,string>>({});
  const [savedAt, setSavedAt] = useState<number | null>(null);
+ const [changed, setChanged] = useState(false);
  const [reviewError, setReviewError] = useState('');
  const [invalidInput, setInvalidInput] = useState<Record<number, boolean>>({});
  const [scoreError, setScoreError] = useState<{ questionId: number; message: string } | null>(null);
@@ -140,6 +143,7 @@ export function ExamManagementPage(){
      const restored: Record<number, string> = Object.fromEntries(value.marks.map(mark => [mark.question_id, String(mark.score)]));
      for (const draft of value.draftMarks) restored[draft.question_id] = draft.score === null ? '' : String(draft.score);
      setScores(restored);
+     setChanged(false);
      setSavedAt(value.draftMarks[0]?.saved_at ?? null);
      setAnswer(value);
    } catch (e) {
@@ -154,6 +158,36 @@ export function ExamManagementPage(){
    void show(requestedHistory,controller.signal);
    return () => controller.abort();
  },[requestedHistory,show]);
+
+ useGradeRefresh(gradingActive(answer?.feedback) && !busy && !changed, async signal => {
+   if (!answer || answer.historyId !== requestedHistory) return;
+   const value: ReviewAnswer = await call(id + '/answers/' + answer.historyId, {signal});
+   if (signal.aborted) return;
+   setAnswer(value);
+   if (!gradingActive(value.feedback)) {
+     const updated: Record<number,string> = Object.fromEntries(value.marks.map(mark => [mark.question_id, String(mark.score)]));
+     for (const draft of value.draftMarks) updated[draft.question_id] = draft.score === null ? '' : String(draft.score);
+     setScores(updated);
+     setSavedAt(value.draftMarks[0]?.saved_at ?? null);
+     setTick(v => v + 1);
+   }
+ });
+
+ async function requeue() {
+   if (!answer?.canRequeue || busy || changed) return;
+   const retry = answer.feedback?.state === 'review';
+   if (!window.confirm(retry ? '将未完成的题目重新排队？已评分的题目会保留。'
+     : '重新评阅本答卷？全部题目通过校验后才会替换原 AI 成绩。')) return;
+   setBusy(true);
+   setReviewError('');
+   try {
+     await assessmentMutation('/api/app/admin/paper-lifecycle/' + id + '/ai-grading/' + answer.historyId +
+       '?version=' + answer.version, 'POST');
+     await show(answer.historyId);
+     setTick(v => v + 1);
+   } catch(e) { setReviewError((e as Error).message); }
+   finally { setBusy(false); }
+ }
 
  function selectAnswer(history: number) {
    if (history === requestedHistory) { void show(history); return; }
@@ -196,6 +230,7 @@ export function ExamManagementPage(){
  const gradeQuestions = answer?.questions.filter(question => question.questionTypeId >= 4) ?? [];
  const officialMarks = new Map(answer?.marks.map(mark => [mark.question_id, mark.score]));
  function updateScore(questionId: number, value: string, badInput = false) {
+   setChanged(true);
    setSavedAt(null);
    setScoreError(null);
    setInvalidInput(current => ({...current, [questionId]: badInput}));
@@ -266,7 +301,9 @@ export function ExamManagementPage(){
        body: JSON.stringify({version: answer.version, scores: values, resetFills}),
      });
      if (draft) {
-       setAnswer({...answer, version: response.version});
+       setChanged(false);
+       setAnswer({...answer, version: response.version, canRequeue: false,
+         feedback: answer.feedback && gradingActive(answer.feedback) ? {...answer.feedback, state:null} : answer.feedback});
        setSavedAt(response.savedAt ?? null);
      } else {
        dismissAnswer();
@@ -314,7 +351,12 @@ export function ExamManagementPage(){
  {answer && <section ref={answerPanel} className="panel exam-review-panel">
    <div className="panel-heading">
      <h3>答卷 #{answer.historyId}</h3>
-     <button className="ghost-button" type="button" disabled={busy} onClick={dismissAnswer}>关闭答卷</button>
+     <div className="action-row">
+       {answer.canRequeue && <button className="ghost-button" type="button" disabled={busy || changed} onClick={() => void requeue()}>
+         {answer.feedback?.state === 'review' ? '重试 AI 评卷' : '重新 AI 评卷'}
+       </button>}
+       <button className="ghost-button" type="button" disabled={busy} onClick={dismissAnswer}>关闭答卷</button>
+     </div>
    </div>
    {answer.returned ? <p className="exam-notice">此卷已退回，仅供查阅，不计入成绩。</p>
      : answer.scaledScore && <p>{answer.finalScore == null ? '待批阅' : `百分制成绩 ${answer.finalScore} / 100 · 卷面 ${answer.score} / ${answer.rawTotal}`}</p>}
