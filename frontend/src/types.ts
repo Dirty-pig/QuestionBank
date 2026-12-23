@@ -50,6 +50,12 @@ export interface DepartmentItem {
   memberCount: number;
 }
 
+export interface PracticeCatalog {
+  banks: { fieldId: number; fieldName: string }[];
+  stages: { stageId: number; stageName: string }[];
+  items: QuestionImproveResult[];
+}
+
 export interface QuestionImproveResult {
   questionPointId: number;
   questionPointName: string;

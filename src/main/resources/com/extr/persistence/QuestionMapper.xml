@@ -516,6 +516,15 @@
         group by q.id,q.name,k.point_id,k.point_name,q.question_type_id,t.name
         order by q.id limit #{limit}
     </select>
+    <sql id="practiceStageFilter">
+        <if test="stageId != 0">
+            and exists (
+                select 1 from et_question_2_answer_stage membership
+                join et_answer_stage stage on stage.stage_id=membership.stage_id and stage.state=1
+                where membership.question_id=q.id and membership.stage_id=#{stageId}
+            )
+        </if>
+    </sql>
     <select id="countTrainingQuestionsByPointName" timeout="5" resultType="com.extr.controller.domain.QuestionImproveResult">
         select k.point_name questionPointName, q.question_type_id questionTypeId, t.name questionTypeName,
                count(distinct q.id) amount
@@ -525,6 +534,7 @@
         join et_question_type t on t.id=q.question_type_id
         where p.point_id in
         <foreach collection="pointIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        <include refid="practiceStageFilter"/>
         group by k.point_name, q.question_type_id, t.name
         order by k.point_name, q.question_type_id
     </select>
@@ -542,8 +552,11 @@
         join et_question q on q.id=scope.question_id
         join et_knowledge_point k on k.point_id=scope.point_id
         join et_question_type t on t.id=q.question_type_id
-        <if test="typeId == 1">where q.question_type_id in (1,2)</if>
-        <if test="typeId != 0 and typeId != 1">where q.question_type_id=#{typeId}</if>
+        <where>
+            <if test="typeId == 1">and q.question_type_id in (1,2)</if>
+            <if test="typeId != 0 and typeId != 1">and q.question_type_id=#{typeId}</if>
+            <include refid="practiceStageFilter"/>
+        </where>
         order by q.id limit #{limit}
     </select>
     <select id="getValidatedTrainingQuestions" timeout="5" resultType="com.extr.controller.domain.QuestionQueryResult">

@@ -28,10 +28,12 @@ public interface QuestionMapper {
         @Param("typeId") int typeId, @Param("limit") int limit);
     List<com.extr.controller.domain.WrongQuestionItem> getPracticeTrainingPage(
         @Param("pointIds") List<Integer> pointIds, @Param("after") int after,
-        @Param("typeId") int typeId, @Param("limit") int limit, @Param("selected") List<Integer> selected);
+        @Param("typeId") int typeId, @Param("limit") int limit, @Param("selected") List<Integer> selected,
+        @Param("stageId") int stageId);
     List<QuestionQueryResult> getValidatedTrainingQuestions(@Param("items") List<com.extr.controller.domain.WrongQuestionItem> items);
 
-    List<QuestionImproveResult> countTrainingQuestionsByPointName(@Param("pointIds") List<Integer> pointIds);
+    List<QuestionImproveResult> countTrainingQuestionsByPointName(@Param("pointIds") List<Integer> pointIds,
+            @Param("stageId") int stageId);
 
     int countDashboardQuestions(@Param("pointIds") List<Integer> pointIds);
     List<Integer> getDashboardWrongQuestionIds(@Param("pointIds") List<Integer> pointIds,

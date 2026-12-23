@@ -583,7 +583,29 @@ public class AppApiController {
 
     @RequestMapping(value = "/student/practice-categories", method = RequestMethod.GET)
     public @ResponseBody List<QuestionImproveResult> practiceCategories() {
-        return wrongQuestionService.countByPointName(wrongQuestionService.allowedPoints(getCurrentUser())).stream()
+        return practiceCategoryCounts(0, 0);
+    }
+
+    @RequestMapping(value = "/student/practice-catalog", method = RequestMethod.GET)
+    public @ResponseBody Map<String, Object> practiceCatalog(
+            @RequestParam(defaultValue = "0") int fieldId, @RequestParam(defaultValue = "0") int stageId,
+            HttpServletRequest request) {
+        try (var guard = wrongQuestionService.acquire(request.getSession())) {
+            if (stageId < 0)
+                throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST, "入职阶段参数无效");
+            var items = practiceCategoryCounts(fieldId, stageId);
+            var stages = questionService.getAnswerStageList(null).stream()
+                    .filter(stage -> stage.getState() == 1)
+                    .map(stage -> Map.of("stageId", stage.getStageId(), "stageName", stage.getStageName()))
+                    .toList();
+            return Map.of("banks", categoryAccess.access(getCurrentUser().getUserid()).fields(),
+                    "stages", stages, "items", items);
+        }
+    }
+
+    private List<QuestionImproveResult> practiceCategoryCounts(int fieldId, int stageId) {
+        return wrongQuestionService.countByPointName(
+                        wrongQuestionService.allowedPoints(getCurrentUser(), fieldId), stageId).stream()
                 .filter(item -> item.getQuestionTypeId() == 1 || item.getQuestionTypeId() == 2
                         || item.getQuestionTypeId() == 4 || item.getQuestionTypeId() == 5)
                 .toList();
@@ -596,9 +618,11 @@ public class AppApiController {
             @RequestParam(defaultValue = "0") int typeId, @RequestParam(defaultValue = "5") int limit,
             @RequestParam(required = false) String ids, @RequestParam(required = false) String pointName,
             @RequestParam(defaultValue = "false") boolean skipPracticed,
+            @RequestParam(defaultValue = "0") int fieldId, @RequestParam(defaultValue = "0") int stageId,
             HttpServletRequest request) {
         try (var guard = wrongQuestionService.acquire(request.getSession())) {
-            return boundedTrainingPayload(source, after, pointId, typeId, limit, ids, request, false, pointName, skipPracticed);
+            return boundedTrainingPayload(source, after, pointId, typeId, limit, ids, request, false,
+                    pointName, skipPracticed, fieldId, stageId);
         }
     }
 
@@ -611,11 +635,12 @@ public class AppApiController {
 
     private Map<String, Object> boundedTrainingPayload(String source, int after, int pointId, int typeId,
             int limit, String ids, HttpServletRequest request, boolean detail) {
-        return boundedTrainingPayload(source, after, pointId, typeId, limit, ids, request, detail, null, false);
+        return boundedTrainingPayload(source, after, pointId, typeId, limit, ids, request, detail, null, false, 0, 0);
     }
 
     private Map<String, Object> boundedTrainingPayload(String source, int after, int pointId, int typeId,
-            int limit, String ids, HttpServletRequest request, boolean detail, String pointName, boolean skipPracticed) {
+            int limit, String ids, HttpServletRequest request, boolean detail, String pointName, boolean skipPracticed,
+            int fieldId, int stageId) {
         if (!"wrong".equals(source) && !"practice".equals(source))
             throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST, "训练来源无效");
         List<Integer> selected = wrongQuestionService.parseSelected(ids);
@@ -623,7 +648,7 @@ public class AppApiController {
         int userId = getCurrentUser().getUserid();
         UserQuestionHistory previous = filterPracticed ? questionService.getUserQuestionHistoryByUserId(userId) : null;
         var batch = wrongQuestionService.page(getCurrentUser(), after, pointId, typeId, limit,
-                "wrong".equals(source), true, selected, pointName, previous);
+                "wrong".equals(source), true, selected, pointName, previous, fieldId, stageId);
         List<QuestionQueryResult> questions = wrongQuestionService.hydrate(batch.items());
         if (selected != null && questions.isEmpty())
             throw new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND, "题目已不在当前训练范围，请刷新清单");

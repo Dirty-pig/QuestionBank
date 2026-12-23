@@ -18,7 +18,7 @@ import type {
   HomePayload,
   LegacyMessage,
   QuestionListPayload,
-  QuestionImproveResult,
+  PracticeCatalog,
   ExamPayload,
   CommentListPayload,
   PracticePayload,
@@ -605,8 +605,8 @@ export function fetchWrongQuestions(params: URLSearchParams, signal: AbortSignal
 export function fetchWrongQuestionDetail(id: number, signal: AbortSignal) {
   return request<import('./types').QuestionTrainingPayload>(`/api/app/student/wrong-questions/${id}`, {signal});
 }
-export function fetchPracticeCategories(signal: AbortSignal) {
-  return request<QuestionImproveResult[]>('/api/app/student/practice-categories', { signal });
+export function fetchPracticeCatalog(query: string, signal: AbortSignal) {
+  return request<PracticeCatalog>('/api/app/student/practice-catalog' + (query ? '?' + query : ''), { signal });
 }
 
 export function fetchSelfAssessments(signal?: AbortSignal) {

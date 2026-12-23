@@ -114,7 +114,13 @@ export function QuestionTrainingPage() {
       setMessages(current=>({...current,[id]:controller.signal.aborted?'自评保存超时，请重新打开本批确认结果。':reason instanceof Error?reason.message:'自评保存失败'}));
     } finally {window.clearTimeout(timeout);if(submitController.current===controller){locked.current=false;setSubmitting(null);}}
   }
-  const backUrl=source==='wrong'?'/student/analysis?'+new URLSearchParams({pointId:search.get('pointId')||'0',typeId:search.get('typeId')||'0',...(search.get('pointName') ? {pointName:search.get('pointName')!} : {})}):'/student/practice';
+  const practiceFilters = new URLSearchParams();
+  for (const name of ['fieldId', 'stageId']) {
+    const value = search.get(name);
+    if (value) practiceFilters.set(name, value);
+  }
+  const backUrl=source==='wrong'?'/student/analysis?'+new URLSearchParams({pointId:search.get('pointId')||'0',typeId:search.get('typeId')||'0',...(search.get('pointName') ? {pointName:search.get('pointName')!} : {})})
+    : '/student/practice' + (practiceFilters.size ? '?' + practiceFilters : '');
   function next() {
     if(loading || submitting!==null || !payload || (payload.items.length>0 && !completed))return;
     repeated.current = null;

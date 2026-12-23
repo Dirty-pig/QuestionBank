@@ -54,9 +54,21 @@ public class WrongQuestionService {
         return access.points(user);
     }
 
+    public List<KnowledgePoint> allowedPoints(UserInfo user, int fieldId) {
+        if (fieldId == 0) return allowedPoints(user);
+        if (fieldId < 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "题库参数无效");
+        if (access.access(user.getUserid()).fields().stream().noneMatch(field -> field.fieldId() == fieldId))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "没有该题库的访问权限");
+        return allowedPoints(user).stream().filter(point -> point.getFieldId() == fieldId).toList();
+    }
+
     public List<QuestionImproveResult> countByPointName(List<KnowledgePoint> points) {
+        return countByPointName(points, 0);
+    }
+
+    public List<QuestionImproveResult> countByPointName(List<KnowledgePoint> points, int stageId) {
         List<Integer> pointIds = points.stream().map(KnowledgePoint::getPointId).distinct().toList();
-        return pointIds.isEmpty() ? List.of() : mapper.countTrainingQuestionsByPointName(pointIds);
+        return pointIds.isEmpty() ? List.of() : mapper.countTrainingQuestionsByPointName(pointIds, stageId);
     }
 
     public record Batch(List<WrongQuestionItem> items, int nextCursor, boolean hasMore,
@@ -70,18 +82,20 @@ public class WrongQuestionService {
 
     public Batch page(UserInfo user, int after, int pointId, int typeId, int requested,
                       boolean wrongOnly, boolean training, List<Integer> selected, String pointName) {
-        return page(user, after, pointId, typeId, requested, wrongOnly, training, selected, pointName, null);
+        return page(user, after, pointId, typeId, requested, wrongOnly, training, selected, pointName, null, 0, 0);
     }
 
     public Batch page(UserInfo user, int after, int pointId, int typeId, int requested,
                       boolean wrongOnly, boolean training, List<Integer> selected, String pointName,
-                      UserQuestionHistory practicedHistory) {
+                      UserQuestionHistory practicedHistory, int fieldId, int stageId) {
+        if (stageId < 0 || (wrongOnly && (fieldId != 0 || stageId != 0)))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "练习筛选参数无效");
         if (pointName != null && (pointId != 0 || pointName.isBlank() || pointName.length() > 100))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "练习知识点参数无效");
         if (after < 0 || pointId < 0 || typeId < 0 || typeId > 7 || requested < 1)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "分页或筛选参数无效");
         int size = Math.min(requested, training ? TRAINING_LIMIT : LIST_LIMIT);
-        List<KnowledgePoint> points = allowedPoints(user);
+        List<KnowledgePoint> points = allowedPoints(user, fieldId);
         if(pointId>0) access.requirePoint(user,pointId);
         if(selected!=null) access.requireQuestions(user,selected);
         List<Integer> scope = points.stream()
@@ -90,7 +104,7 @@ public class WrongQuestionService {
                 .map(KnowledgePoint::getPointId).distinct().toList();
         if (scope.isEmpty()) return new Batch(List.of(), after, false, points, size);
         if (!wrongOnly && selected == null && practicedHistory != null && practicedHistory.getHistory() != null) {
-            return unpracticedPage(scope, after, typeId, size, points, practicedHistory);
+            return unpracticedPage(scope, after, typeId, size, points, practicedHistory, stageId);
         }
         List<WrongQuestionItem> rows;
         boolean remaining = false;
@@ -112,9 +126,9 @@ public class WrongQuestionService {
             List<QuestionHistory> scan = candidates.subList(0, Math.min(candidates.size(), SCAN_LIMIT));
             if (scan.isEmpty()) return new Batch(List.of(), after, false, points, size);
             scannedThrough = scan.get(scan.size() - 1).getQuestionId();
-            rows = mapper.getPracticeTrainingPage(scope, after, typeId, size + 1, scan.stream().map(QuestionHistory::getQuestionId).toList());
+            rows = mapper.getPracticeTrainingPage(scope, after, typeId, size + 1, scan.stream().map(QuestionHistory::getQuestionId).toList(), 0);
         } else {
-            rows = mapper.getPracticeTrainingPage(scope, after, typeId, size + 1, selected);
+            rows = mapper.getPracticeTrainingPage(scope, after, typeId, size + 1, selected, stageId);
         }
         boolean extra = rows.size() > size;
         List<WrongQuestionItem> items = rows.subList(0, Math.min(rows.size(), size));
@@ -123,11 +137,11 @@ public class WrongQuestionService {
     }
 
     private Batch unpracticedPage(List<Integer> scope, int after, int typeId, int size,
-                                 List<KnowledgePoint> points, UserQuestionHistory history) {
+                                 List<KnowledgePoint> points, UserQuestionHistory history, int stageId) {
         List<WrongQuestionItem> items = new ArrayList<>(size);
         int cursor = after;
         for (int window = 0; window < PRACTICE_SCAN_WINDOWS; window++) {
-            var rows = mapper.getPracticeTrainingPage(scope, cursor, typeId, SCAN_LIMIT + 1, null);
+            var rows = mapper.getPracticeTrainingPage(scope, cursor, typeId, SCAN_LIMIT + 1, null, stageId);
             boolean hasMore = rows.size() > SCAN_LIMIT;
             for (var question : rows.subList(0, Math.min(rows.size(), SCAN_LIMIT))) {
                 if (!practiced(history, question.questionId())) {
