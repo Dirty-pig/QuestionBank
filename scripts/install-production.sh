@@ -182,10 +182,10 @@ install -o "$APP_USER" -g "$APP_USER" -m 0640 "$ARTIFACT" "$APP_DIR/examxx.jar"
 umask 077
 {
   printf 'EXAMXX_DB_URL=%s\n' "$(quote_env_value "$DB_URL")"
-  printf 'EXAMXX_DB_USERNAME=%s\n' "$(quote_env_value "$DB_USERNAME")"
+  printf 'EXAMXX_DB_USER=%s\n' "$(quote_env_value "$DB_USERNAME")"
   printf 'EXAMXX_DB_PASSWORD=%s\n' "$(quote_env_value "$EXAMXX_DB_PASSWORD")"
   printf 'EXAMXX_UPLOAD_DIR=%s\n' "$(quote_env_value "$DATA_DIR")"
-  printf 'SERVER_PORT=%s\n' "$PORT"
+  printf 'EXAMXX_PORT=%s\n' "$PORT"
   printf 'SERVER_ADDRESS=%s\n' "$(quote_env_value "$BIND_ADDRESS")"
 } > "$CONFIG_DIR/examxx.env"
 chown root:"$APP_USER" "$CONFIG_DIR/examxx.env"

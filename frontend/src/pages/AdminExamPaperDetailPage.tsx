@@ -1,13 +1,15 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ExamAudienceDialog } from '../components/ExamAudienceDialog';
+import { AiGradingToggle } from '../components/AiGrading';
+import { ExamScoreToggle } from '../components/ExamScoreToggle';
+import { sanitizePaperPreview } from '../paperAssembly';
 import {
   deleteAdminExamPaper,
   fetchAdminExamPaperContent,
   fetchAdminExamPaperDetail,
   fetchAdminQuestionDetailForAdd,
   fetchAdminQuestions,
-  offlineAdminExamPaper,
-  publishAdminExamPaper,
   saveAdminExamPaperContent,
   updateAdminExamPaper,
 } from '../api';
@@ -18,6 +20,13 @@ import type {
   RenderedQuestion,
   RenderedQuestionItem,
 } from '../types';
+
+type EditableQuestion = RenderedQuestionItem & { pointInput?: string };
+
+function validPaperPoints(points: number, maximum: number): boolean {
+  return Number.isFinite(points) && points > 0 && points <= maximum
+    && Math.abs(points * 10 - Math.round(points * 10)) < 0.00001;
+}
 
 function getPaperTypeLabel(paperType: string | number) {
   switch (String(paperType)) {
@@ -35,19 +44,12 @@ function getPaperTypeLabel(paperType: string | number) {
 function getQuestionTypeLabel(questionTypeId: number) {
   switch (questionTypeId) {
     case 1:
-      return '单选题';
     case 2:
-      return '多选题';
-    case 3:
-      return '判断题';
+      return '选择题';
     case 4:
       return '填空题';
     case 5:
       return '简答题';
-    case 6:
-      return '论述题';
-    case 7:
-      return '分析题';
     default:
       return `题型 ${questionTypeId}`;
   }
@@ -75,6 +77,10 @@ function updateQuestionHtmlPoint(html: string, point: number) {
   return container.innerHTML;
 }
 
+function updateQuestionPoint(item: EditableQuestion, point: number): EditableQuestion {
+  return { ...item, question: { ...item.question, questionPoint: point }, html: updateQuestionHtmlPoint(item.html, point) };
+}
+
 function normalizeAddedQuestion(question: RenderedQuestion): RenderedQuestionItem {
   return {
     question: {
@@ -87,15 +93,18 @@ function normalizeAddedQuestion(question: RenderedQuestion): RenderedQuestionIte
 
 export function AdminExamPaperDetailPage() {
   const navigate = useNavigate();
+  const [audience,setAudience]=useState<{publish:boolean}|null>(null);
   const { examPaperId } = useParams();
   const [paper, setPaper] = useState<ExamPaper | null>(null);
   const [name, setName] = useState('');
-  const [duration, setDuration] = useState(0);
-  const [passPoint, setPassPoint] = useState(0);
-  const [totalPoint, setTotalPoint] = useState(0);
+  const [durationInput, setDurationInput] = useState('');
+  const [passPointInput, setPassPointInput] = useState('');
+  const [totalPointInput, setTotalPointInput] = useState('');
+  const [aiGrading, setAiGrading] = useState(false);
+  const [scaledScore, setScaledScore] = useState(false);
   const [paperType, setPaperType] = useState('2');
   const [summary, setSummary] = useState('');
-  const [contentItems, setContentItems] = useState<RenderedQuestionItem[]>([]);
+  const [contentItems, setContentItems] = useState<EditableQuestion[]>([]);
   const [selectorPayload, setSelectorPayload] = useState<QuestionListPayload | null>(null);
   const [selectorFilters, setSelectorFilters] = useState({
     fieldId: 0,
@@ -110,6 +119,7 @@ export function AdminExamPaperDetailPage() {
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [savingContent, setSavingContent] = useState(false);
+  const [previewOnly, setPreviewOnly] = useState(false);
 
   const refresh = async () => {
     if (!examPaperId) {
@@ -121,9 +131,11 @@ export function AdminExamPaperDetailPage() {
     ]);
     setPaper(detail.paper);
     setName(detail.paper?.name || '');
-    setDuration(detail.paper?.duration || 0);
-    setPassPoint(detail.paper?.pass_point || 0);
-    setTotalPoint(detail.paper?.total_point || 0);
+    setDurationInput(String(detail.paper?.duration ?? ''));
+    setPassPointInput(String(detail.paper?.pass_point ?? ''));
+    setTotalPointInput(String(detail.paper?.total_point ?? ''));
+    setAiGrading(!!detail.paper?.aiGrading);
+    setScaledScore(!!detail.paper?.scaledScore);
     setPaperType(detail.paper?.paper_type || '2');
     setSummary(detail.paper?.summary || '');
     setContentItems((content as AdminExamPaperContentPayload).items || []);
@@ -136,7 +148,10 @@ export function AdminExamPaperDetailPage() {
     });
   }, [examPaperId]);
 
+  const excludedKey = contentItems.map(item=>item.question.questionId).sort((a,b)=>a-b).join(',');
+  useEffect(()=>{setSelectedQuestionIds([]);setSelectorFilters(current=>current.page===1?current:{...current,page:1});},[excludedKey]);
   useEffect(() => {
+    const controller=new AbortController();
     void fetchAdminQuestions({
       fieldId: selectorFilters.fieldId,
       knowledge: selectorFilters.knowledge,
@@ -144,19 +159,26 @@ export function AdminExamPaperDetailPage() {
       answerStageId: selectorFilters.answerStageId,
       searchParam: selectorFilters.searchParam.trim() || 0,
       page: selectorFilters.page,
-    })
+    }, excludedKey?excludedKey.split(',').map(Number):[],controller.signal)
       .then((payload) => {
-        setSelectorPayload(payload);
+        if(!controller.signal.aborted)setSelectorPayload(payload);
       })
       .catch((requestError) => {
-        setError(requestError instanceof Error ? requestError.message : '加载候选试题失败');
+        if(!controller.signal.aborted)setError(requestError instanceof Error ? requestError.message : '加载候选试题失败');
       });
-  }, [selectorFilters]);
+    return ()=>controller.abort();
+  }, [selectorFilters,excludedKey]);
 
   const computedTotalPoint = useMemo(
-    () => contentItems.reduce((sum, item) => sum + Number(item.question.questionPoint || 0), 0),
+    () => Number(contentItems.reduce((sum, item) => sum + Number(item.question.questionPoint || 0), 0).toFixed(1)),
     [contentItems],
   );
+
+  const enabledFields = selectorPayload?.fieldList.filter(field => field.state) ?? [];
+  const enabledFieldIds = new Set(enabledFields.map(field => field.fieldId));
+  const enabledPoints = selectorPayload?.knowledgeList.filter(
+    point => point.state === 1 && enabledFieldIds.has(point.fieldId),
+  ) ?? [];
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -167,16 +189,19 @@ export function AdminExamPaperDetailPage() {
       setError('试卷名称请保持在 1 到 40 个字符以内');
       return;
     }
-    if (Number.isNaN(duration) || duration <= 30 || duration >= 241) {
+    const duration = Number(durationInput);
+    const passPoint = passPointInput === '' ? NaN : Number(passPointInput);
+    const totalPoint = scaledScore ? paper?.total_point ?? 0 : Number(totalPointInput);
+    if (!Number.isInteger(duration) || duration <= 30 || duration >= 241) {
       setError('考试时长必须设置在 30 到 240 分钟之间');
       return;
     }
-    if (!Number.isInteger(totalPoint) || totalPoint <= 0) {
-      setError('总分必须是大于 0 的整数');
+    if (!validPaperPoints(totalPoint, 1_000_000)) {
+      setError('总分须大于 0，最多一位小数');
       return;
     }
-    if (Number.isNaN(passPoint) || passPoint < 0 || passPoint > totalPoint) {
-      setError('及格分数必须小于或等于总分数');
+    if (!scaledScore && (!Number.isInteger(passPoint) || passPoint < 0 || passPoint > totalPoint)) {
+      setError('及格分须为 0 到总分之间的整数');
       return;
     }
 
@@ -187,8 +212,8 @@ export function AdminExamPaperDetailPage() {
       const response = await updateAdminExamPaper(Number(examPaperId), {
         name,
         duration,
-        pass_point: passPoint,
-        total_point: totalPoint,
+        ...(scaledScore ? {} : { pass_point: passPoint, total_point: totalPoint }),
+        aiGrading, scaledScore,
         paper_type: paperType,
         summary,
       });
@@ -221,61 +246,22 @@ export function AdminExamPaperDetailPage() {
     }
   };
 
-  const handlePublish = async () => {
-    if (!examPaperId || !window.confirm('确定上线吗？上线后的试卷将可以进行考试')) {
-      return;
-    }
-    const response = await publishAdminExamPaper(Number(examPaperId));
-    if (response.result === 'success') {
-      setMessage('试卷成功上线');
-      await refresh();
-      return;
-    }
-    setError(response.messageInfo || response.result || '上线失败');
-  };
+  const handlePublish = () => setAudience({publish:true});
 
-  const handleOffline = async () => {
-    if (!examPaperId || !window.confirm('确定下线吗？下线后的试卷将无法再进行考试')) {
-      return;
-    }
-    const response = await offlineAdminExamPaper(Number(examPaperId));
-    if (response.result === 'success') {
-      setMessage('试卷已成功下线');
-      await refresh();
-      return;
-    }
-    setError(response.messageInfo || response.result || '下线失败');
-  };
-
-  const handlePointChange = (questionId: number, point: number) => {
-    setContentItems((current) =>
-      current.map((item) =>
-        item.question.questionId === questionId
-          ? {
-            ...item,
-            question: {
-              ...item.question,
-              questionPoint: point,
-            },
-            html: updateQuestionHtmlPoint(item.html, point),
-          }
-          : item,
-      ),
-    );
+  const handlePointChange = (questionId: number, pointInput: string) => {
+    const point = Number(pointInput);
+    setContentItems(current => current.map(item => {
+      if (item.question.questionId !== questionId) return item;
+      const updated = validPaperPoints(point, 1000) ? updateQuestionPoint(item, point) : item;
+      return { ...updated, pointInput };
+    }));
   };
 
   const handleBatchPointChange = (questionTypeId: number, point: number) => {
     setContentItems((current) =>
       current.map((item) =>
         item.question.questionTypeId === questionTypeId
-          ? {
-            ...item,
-            question: {
-              ...item.question,
-              questionPoint: point,
-            },
-            html: updateQuestionHtmlPoint(item.html, point),
-          }
+          ? { ...updateQuestionPoint(item, point), pointInput: undefined }
           : item,
       ),
     );
@@ -322,8 +308,8 @@ export function AdminExamPaperDetailPage() {
       setError('存在重复的题目，请检查');
       return;
     }
-    if (!Number.isInteger(computedTotalPoint)) {
-      setError('总分不能有小数');
+    if (contentItems.some(item => !validPaperPoints(Number(item.pointInput ?? item.question.questionPoint), 1000))) {
+      setError('单题分值须在 0.1 到 1000 分之间，最多一位小数');
       return;
     }
 
@@ -331,7 +317,7 @@ export function AdminExamPaperDetailPage() {
     setError('');
     try {
       const payload = Object.fromEntries(
-        contentItems.map((item) => [item.question.questionId, Number(item.question.questionPoint || 0)]),
+        contentItems.map((item) => [item.question.questionId, item.question.questionPoint]),
       );
       const response = await saveAdminExamPaperContent(Number(examPaperId), payload);
       if (response.result === 'success') {
@@ -354,8 +340,20 @@ export function AdminExamPaperDetailPage() {
     return <div className="page-state">正在加载试卷详情...</div>;
   }
 
+  if (previewOnly || paper.status !== 0) return <div className="page-stack assembly-page">
+    <section className="panel"><div className="panel-heading"><h2>整卷预览 · {paper.name}</h2>
+      <div className="secondary-actions">{paper.status === 0 ? <button type="button" className="ghost-button" onClick={() => setPreviewOnly(false)}>返回编辑</button> : <><Link className="ghost-button" to="/admin/exam-papers">返回列表</Link><Link className="primary-button" to={`/admin/exam-papers/${examPaperId}/manage`}>管理考试</Link></>}</div></div>
+      <p>共 {contentItems.length} 题 · 实际 {Number(computedTotalPoint.toFixed(1))} 分 · {paper.scaledScore ? `百分制及格 ${paper.initialPassPercent}%` : `及格 ${paper.pass_point} 分`} · {durationInput || '—'} 分钟 · {paper.aiGrading ? 'AI 评卷' : '常规评卷'}</p>
+      <div className="assembly-readonly"><ol className="question-render-list">{contentItems.map((item, index) => <li key={item.question.questionId}>
+        <article className="assembly-paper-question"><h3>第 {index + 1} 题 · {getQuestionTypeLabel(item.question.questionTypeId)} · {item.question.questionPoint} 分</h3>
+          <fieldset disabled><div dangerouslySetInnerHTML={{ __html: sanitizePaperPreview(item.html) }} /></fieldset></article>
+      </li>)}</ol></div>
+    </section>
+  </div>;
+
   return (
     <div className="page-stack">
+      {audience&&<ExamAudienceDialog paperId={Number(examPaperId)} publish={audience.publish} onClose={()=>setAudience(null)} onSaved={()=>{setAudience(null);setMessage('考试名单已保存');void refresh();}}/>}
       <section className="panel">
         <div className="panel-heading">
           <h2>修改试卷属性</h2>
@@ -384,21 +382,11 @@ export function AdminExamPaperDetailPage() {
           </div>
         </div>
         <div className="secondary-actions" style={{ marginBottom: 16 }}>
-          {paper.status !== 1 ? (
-            <button className="ghost-button" type="button" onClick={() => void handlePublish()}>
-              {paper.status === 2 ? '重新上线' : '上线'}
-            </button>
-          ) : null}
-          {paper.status === 1 ? (
-            <button className="ghost-button" type="button" onClick={() => void handleOffline()}>
-              下线
-            </button>
-          ) : null}
-          {paper.status !== 1 ? (
-            <button className="ghost-button" type="button" onClick={() => void handleDelete()}>
-              删除
-            </button>
-          ) : null}
+          <button className="ghost-button" type="button" onClick={() => setPreviewOnly(true)}>整卷预览</button>
+          <Link className="primary-button" to={`/admin/exam-papers/${examPaperId}/manage`}>管理考试</Link>
+          <button className="ghost-button" type="button" onClick={()=>setAudience({publish:false})}>管理考试人员</button>
+          <button className="ghost-button" type="button" onClick={handlePublish}>上线</button>
+          <button className="ghost-button" type="button" onClick={() => void handleDelete()}>删除草稿</button>
         </div>
         <form className="filter-grid" onSubmit={handleSubmit}>
           <label>
@@ -407,16 +395,20 @@ export function AdminExamPaperDetailPage() {
           </label>
           <label>
             时长(分钟)
-            <input type="number" value={duration} onChange={(event) => setDuration(Number(event.target.value))} />
+            <input required type="number" value={durationInput} onChange={(event) => setDurationInput(event.target.value)} />
           </label>
+          {scaledScore ? <label>百分制及格线
+            <input readOnly value={paper?.initialPassPercent != null ? `${paper.initialPassPercent}%`
+              : paper && paper.total_point > 0 ? `${Number((paper.pass_point * 100 / paper.total_point).toFixed(2))}%` : '—'} />
+          </label> : <label>及格分数
+            <input required type="number" min="0" step="1" value={passPointInput} onChange={(event) => setPassPointInput(event.target.value)} />
+          </label>}
           <label>
-            及格分数
-            <input type="number" value={passPoint} onChange={(event) => setPassPoint(Number(event.target.value))} />
+            {scaledScore ? '卷面满分（随题目合计）' : '总分'}
+            <input required type="number" step="0.1" readOnly={scaledScore} value={scaledScore ? paper.total_point : totalPointInput} onChange={(event) => setTotalPointInput(event.target.value)} />
           </label>
-          <label>
-            总分
-            <input type="number" value={totalPoint} onChange={(event) => setTotalPoint(Number(event.target.value))} />
-          </label>
+          <AiGradingToggle checked={aiGrading} onChange={setAiGrading} />
+          <ExamScoreToggle checked={scaledScore} onChange={setScaledScore} />
           <label>
             试卷类型
             <select value={paperType} onChange={(event) => setPaperType(event.target.value)}>
@@ -464,10 +456,12 @@ export function AdminExamPaperDetailPage() {
                     分值
                     <input
                       type="number"
-                      min={0}
-                      step="0.5"
-                      value={item.question.questionPoint}
-                      onChange={(event) => handlePointChange(item.question.questionId, Number(event.target.value))}
+                      min={0.1}
+                      max={1000}
+                      step="0.1"
+                      value={item.pointInput ?? item.question.questionPoint}
+                      aria-invalid={item.pointInput !== undefined && !validPaperPoints(Number(item.pointInput), 1000)}
+                      onChange={(event) => handlePointChange(item.question.questionId, event.target.value)}
                     />
                   </label>
                   <button
@@ -479,8 +473,8 @@ export function AdminExamPaperDetailPage() {
                         return;
                       }
                       const point = Number(nextPoint);
-                      if (Number.isNaN(point) || point <= 0) {
-                        setError('请输入有效分值');
+                      if (!validPaperPoints(point, 1000)) {
+                        setError('单题分值须在 0.1 到 1000 分之间，最多一位小数');
                         return;
                       }
                       handleBatchPointChange(item.question.questionTypeId, point);
@@ -501,8 +495,8 @@ export function AdminExamPaperDetailPage() {
 
       <section className="panel">
         <div className="panel-heading">
-          <h2>从题库添加试题</h2>
-          <span>沿用旧系统筛选条件和 `question-detail4add` 渲染接口</span>
+          <h2>从试题列表添加</h2>
+          <span>筛选试题并添加到试卷</span>
         </div>
         <form
           className="filter-grid"
@@ -512,7 +506,7 @@ export function AdminExamPaperDetailPage() {
           }}
         >
           <label>
-            题库
+            一级分类
             <select
               value={selectorFilters.fieldId}
               onChange={(event) =>
@@ -525,7 +519,7 @@ export function AdminExamPaperDetailPage() {
               }
             >
               <option value={0}>全部</option>
-              {selectorPayload?.fieldList.map((field) => (
+              {enabledFields.map((field) => (
                 <option key={field.fieldId} value={field.fieldId}>
                   {field.fieldName}
                 </option>
@@ -533,7 +527,7 @@ export function AdminExamPaperDetailPage() {
             </select>
           </label>
           <label>
-            知识类
+            二级分类
             <select
               value={selectorFilters.knowledge}
               onChange={(event) =>
@@ -545,7 +539,7 @@ export function AdminExamPaperDetailPage() {
               }
             >
               <option value={0}>全部</option>
-              {selectorPayload?.knowledgeList.map((item) => (
+              {enabledPoints.map((item) => (
                 <option key={item.pointId} value={item.pointId}>
                   {item.pointName}
                 </option>
@@ -565,15 +559,13 @@ export function AdminExamPaperDetailPage() {
               }
             >
               <option value={0}>全部</option>
-              {selectorPayload?.questionTypeList.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
+              <option value={1}>选择题</option>
+              <option value={4}>填空题</option>
+              <option value={5}>简答题</option>
             </select>
           </label>
           <label>
-            答题人阶段
+            适用阶段
             <select
               value={selectorFilters.answerStageId}
               onChange={(event) =>
@@ -621,12 +613,12 @@ export function AdminExamPaperDetailPage() {
                 <th>ID</th>
                 <th>标题</th>
                 <th>题型</th>
-                <th>题库</th>
-                <th>考点</th>
+                <th>一级分类</th>
+                <th>二级分类</th>
               </tr>
             </thead>
             <tbody>
-              {selectorPayload?.items.map((item) => (
+              {selectorPayload?.items.filter(item=>!contentItems.some(existing=>existing.question.questionId===item.id)).map((item) => (
                 <tr key={item.id}>
                   <td>
                     <input
@@ -643,9 +635,9 @@ export function AdminExamPaperDetailPage() {
                   </td>
                   <td>{item.id}</td>
                   <td>{item.name || '-'}</td>
-                  <td>{item.questionTypeName || item.question_type_id || '-'}</td>
+                  <td>{item.question_type_id === 1 || item.question_type_id === 2 ? '选择题' : item.questionTypeName || item.question_type_id || '-'}</td>
                   <td>{item.fieldName || '-'}</td>
-                  <td>{item.examingPoint || '-'}</td>
+                  <td>{item.categoryL2 || '-'}</td>
                 </tr>
               ))}
             </tbody>
